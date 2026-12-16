@@ -1,0 +1,6 @@
+python312.zip
+.
+libs
+../avatar-mocap/tools
+../.pylibs
+import site

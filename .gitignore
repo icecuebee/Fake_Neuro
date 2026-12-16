@@ -1,0 +1,17 @@
+/.tmp/
+/.pylibs/
+/.verify/
+/.npm-cache/
+.env
+.env.*
+!.env.example
+**/__pycache__/
+*.pyc
+*.log
+**/logs/
+**/depth-out/
+**/vmc-calibration.json
+**/node_modules/
+/NPC-Link-v1.zip
+**/262410318834873893.vrm
+**/3636451243928341470.vrm

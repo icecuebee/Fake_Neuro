@@ -1,0 +1,15 @@
+把你的 VRoid 模型放在这个文件夹里
+=====================================
+
+1. 在 VRoid Studio 里点「导出」，格式选 VRM（.vrm 文件）。
+2. 把导出的 .vrm 文件复制到这个 models 文件夹，比如命名成 my.vrm。
+3. 浏览器打开：
+      http://localhost:5173/?vrm=/models/my.vrm
+   如果模型背对着你（看到后脑勺），改成：
+      http://localhost:5173/?vrm=/models/my.vrm&ry=0
+
+说明：
+- 文件名建议用英文和数字，避免空格。
+- 模型不会上传到任何地方，就是在你自己电脑上加载。
+- 不想每次输网址：把上面那行改成浏览器书签，或者直接改 src/components/experience.tsx
+  里的默认值（文件里有注释）。

@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "session": "demo-session",
+  "latest": 1,
+  "oldest": 1,
+  "events": [
+    {
+      "id": 1,
+      "session": "demo-session",
+      "version": 1,
+      "at": 1797408000000,
+      "kind": "text",
+      "actions": [
+        "右手挥手",
+        "微笑"
+      ],
+      "utterance": "你好，NPC",
+      "text": "玩家右手挥手，微笑，输入「你好，NPC」。",
+      "provider": "文字",
+      "analysis": {
+        "model": "本地规则",
+        "speech": null,
+        "timeline": [],
+        "spans": [],
+        "repeated": [],
+        "cues": [],
+        "interpretation": "可能在打招呼",
+        "evidence": [
+          "玩家输入「你好，NPC」",
+          "输入时右手挥手、微笑"
+        ]
+      }
+    }
+  ]
+}
