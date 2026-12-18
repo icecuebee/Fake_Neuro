@@ -1,0 +1,32 @@
+# 依赖与构建产物
+node_modules/
+dist/
+.vite/
+
+# 截图 QA 产物：可随时用 `npm run shot` 重新生成，不进版本库
+shots/
+
+# 系统垃圾
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# 密钥：不要把 API key 写进任何文件（面板里填的会存在 localStorage）
+*.local.json
+.env
+.env.*
+
+# 本机模型、个人输出、测试截图与历史回放
+*.vrm
+*.glb
+*.fbx
+reports/*
+!reports/README.md
+!reports/cup-probe.mjs
+*.local.*
+!.llm.local.example.json
+*.webm
+*.wav
+*.mp3
+*.mp4
+*.jsonl

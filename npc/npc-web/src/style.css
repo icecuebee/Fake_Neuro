@@ -1,0 +1,439 @@
+:root {
+  --bg: #0e1014;
+  --panel: rgba(18, 21, 27, 0.92);
+  --line: #262c38;
+  --fg: #e6e9ef;
+  --dim: #8a93a5;
+  --accent: #6ea8fe;
+  --bad: #ff6b6b;
+  --good: #58d68d;
+  --mono: 'Cascadia Code', 'Consolas', 'SF Mono', monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font: 14px/1.5 system-ui, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  overflow: hidden;
+}
+
+#app {
+  /* F2 收起面板后，焦点滚动不能把画布推到屏幕左侧。 */
+  overflow: clip;
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+#view {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transition: width 0.25s ease;
+}
+
+/* 调试面板打开时让画布让出宽度，否则角色会被面板切掉一半 */
+#app.panel-open #view {
+  width: calc(100% - 380px);
+}
+
+/* ---------- 加载遮罩 ---------- */
+.boot {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 50% 40%, #1a2030, #0b0d11 70%);
+  z-index: 30;
+  transition: opacity 0.4s ease;
+}
+
+.boot.hide {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.boot-card {
+  min-width: 320px;
+  max-width: 560px;
+  padding: 20px 24px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  text-align: center;
+}
+
+.boot-title {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.boot-detail {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--dim);
+  white-space: pre-wrap;
+  text-align: left;
+}
+
+.boot-detail.error {
+  color: var(--bad);
+}
+
+/* ---------- 底部对话 ---------- */
+.dock {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  width: min(680px, calc(100% - 48px));
+  z-index: 20;
+  transition: right 0.25s ease, transform 0.25s ease;
+}
+
+.speech {
+  margin-bottom: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(20, 24, 32, 0.86);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(6px);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.speech-emo {
+  margin-left: 8px;
+  color: var(--accent);
+  font-size: 12px;
+  font-family: var(--mono);
+}
+
+#npc-wait, #roleplay-status {
+  margin-bottom: 7px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  background: rgba(20, 24, 32, 0.94);
+  color: #95ddcf;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  max-height: 20vh;
+  overflow: auto;
+}
+#roleplay-status.error { color: #ffb699; }
+.composer {
+  display: flex;
+  gap: 8px;
+}
+
+.composer input {
+  flex: 1;
+  padding: 11px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(20, 24, 32, 0.94);
+  color: var(--fg);
+  font-size: 14px;
+  outline: none;
+}
+
+.composer input:focus {
+  border-color: var(--accent);
+}
+
+.composer button {
+  padding: 0 20px;
+  border-radius: 10px;
+  border: 1px solid #2e4a7a;
+  background: #1c2b47;
+  color: var(--fg);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.composer button:hover {
+  background: #24395e;
+}
+
+.hint {
+  margin-top: 8px;
+  text-align: center;
+  color: var(--dim);
+  font-size: 11px;
+}
+
+kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #171b23;
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+/* ---------- 调试面板 ---------- */
+.debug {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 380px;
+  height: 100%;
+  padding: 14px 14px 24px;
+  overflow-y: auto;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  z-index: 25;
+  font-size: 12px;
+  transform: translateX(100%);
+  transition: transform 0.25s ease;
+}
+
+.debug.open {
+  transform: translateX(0);
+}
+
+#engineering summary { color: var(--accent); padding: 6px 0 16px; cursor: pointer; }
+#engineering .row > span:first-child { flex-basis: 112px; }
+#plan-summary, #llm-source { line-height: 1.7; margin: 6px 0; }
+#plan-summary { white-space: pre-line; }
+.debug h3 {
+  margin: 0 0 8px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.debug section {
+  padding-bottom: 14px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.debug section:last-child {
+  border-bottom: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.row > span:first-child {
+  flex: 0 0 78px;
+  color: var(--dim);
+}
+
+.row input,
+.row select {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: #12161d;
+  color: var(--fg);
+  font-size: 12px;
+  font-family: var(--mono);
+}
+
+.body-studio {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.body-studio input[type="range"] { accent-color: #85d6c7; min-width: 0; }
+.body-studio [hidden] { display: none; }
+#pair-panel .row-actions { margin-top: 8px; }
+#pair-modes button:last-child { grid-column: span 2; }
+#pair-status, #track-status { color: #85d6c7; min-height: 22px; }
+#pair-modes, #track-modes, #reach-targets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0; }
+#pair-modes [aria-pressed="true"], #track-modes [aria-pressed="true"], #reach-targets [aria-pressed="true"] { color: #85d6c7; border-color: currentColor; background: #18312f; }
+#reach-status { font-variant-numeric: tabular-nums; }
+#mind-value { font-variant-numeric: tabular-nums; color: #85d6c7; }
+.body-studio .mini:disabled { opacity: 0.45; cursor: default; }
+.row-actions {
+  justify-content: space-between;
+}
+
+.mini {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: #1a1f29;
+  color: var(--fg);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.mini:hover {
+  background: #232a36;
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.kv dt {
+  color: var(--dim);
+}
+
+.kv dd {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.json {
+  max-height: 260px;
+  overflow: auto;
+  margin: 0;
+  padding: 10px;
+  border-radius: 8px;
+  background: #0f1218;
+  border: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.errors {
+  margin-bottom: 8px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--bad);
+  white-space: pre-wrap;
+}
+
+.errors.ok {
+  color: var(--good);
+}
+
+.dim {
+  color: var(--dim);
+}
+
+.small {
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.dock.shifted {
+  right: 400px;
+}
+
+/* ---------- 感知小地图 ---------- */
+/* 放在面板里而不是盖在画布上：盖在画布上时，它要么挡人、要么被面板挡，
+   360° 的角上没有一个位置是永远空着的。面板里它是"数据的一部分"。 */
+.minimap {
+  display: block;
+  margin: 0 0 8px;
+  border-radius: 6px;
+  background: rgba(13, 16, 21, 0.86);
+}
+
+/* ---------- 感知块 ---------- */
+.pe-list {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pe-row {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #12161d;
+  border: 1px solid var(--line);
+  border-left-width: 3px;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* 左边色条就是可见性，一眼扫过去不用读字 */
+.pe-row.clear {
+  border-left-color: var(--good);
+}
+.pe-row.partial {
+  border-left-color: #ffb454;
+}
+.pe-row.peripheral {
+  border-left-color: var(--accent);
+}
+.pe-row.occluded {
+  border-left-color: #ffb454;
+}
+.pe-row.out_of_fov,
+.pe-row.too_far,
+.pe-row.too_close {
+  border-left-color: #3a4150;
+}
+
+.pe-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pe-id {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.pe-vis {
+  color: var(--dim);
+}
+
+.pe-flags {
+  margin-left: auto;
+  color: var(--accent);
+}
+
+.pe-meta {
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pe-events {
+  margin-top: 8px;
+  max-height: 96px;
+  overflow-y: auto;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--dim);
+  white-space: pre-wrap;
+}
+
+#cup-actions:not([hidden]) {
+  display:flex; align-items:center; gap:7px; flex-wrap:wrap;
+  padding:8px 10px; margin-bottom:7px; border-radius:10px;
+  background:rgba(20,24,32,.92); border:1px solid var(--line);
+  font-size:13px; color:#e7f4f2;
+}
+#held-status { flex:1 1 118px; }
+#cup-actions button { padding:6px 10px; border-radius:7px; font:inherit; cursor:pointer;
+  background:#294049; border:1px solid #47626c; color:#e4faf9; }
+#cup-actions button:hover { background:#3b5662; }
+#cup-actions #held-offer, #cup-actions #held-join { background:#99e1d4; color:#122428; }
+#cup-actions #held-cancel { background:transparent; }

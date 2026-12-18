@@ -1,0 +1,198 @@
+{
+  "说明": "H3 保真度测试用例。全部取自 npc-web 现有输出（mock.js 规则分支 + prompt.js few-shot），不是手写理想样本。",
+  "版本": "1",
+  "生成时间": "2026-11-22",
+  "用例": [
+    {
+      "id": "greeting_a",
+      "来源": "mock/greeting-A",
+      "内部意图": "打招呼，但不太热情",
+      "want_to_convey": ["礼貌", "保持距离"],
+      "正确选项": "她在打招呼，但态度克制，没打算马上热络起来",
+      "plan": {
+        "turn_id": 1,
+        "intent": "打招呼，但不太热情",
+        "self_check": { "want_to_convey": ["礼貌", "保持距离"] },
+        "utterance": { "text": "嗯，你来了。", "prosody": { "rate": 0.99, "pitch_shift": -0.03, "volume": 0.88 } },
+        "timeline": [
+          { "t0": 0.0, "dur": 0.5, "ch": "head", "sem": "nod", "amp": "small" },
+          { "t0": 0.56, "dur": 0.9, "ch": "head", "sem": "tilt_left", "amp": "small" }
+        ],
+        "gaze": [{ "t0": 0.0, "dur": 1.4, "target": "player" }],
+        "expression": [{ "t0": 0.0, "dur": 1.8, "emotion": "relaxed", "intensity": 0.6 }]
+      }
+    },
+    {
+      "id": "doubt",
+      "来源": "mock/doubt",
+      "内部意图": "表示怀疑并要求证据",
+      "want_to_convey": ["怀疑", "不想被糊弄"],
+      "正确选项": "她不太相信你说的，想让你再确认一下",
+      "plan": {
+        "turn_id": 2,
+        "intent": "表示怀疑并要求证据",
+        "self_check": { "want_to_convey": ["怀疑", "不想被糊弄"] },
+        "utterance": { "text": "真的假的，我怎么不信。", "prosody": { "rate": 1.02, "pitch_shift": 0.056, "volume": 0.88 } },
+        "timeline": [
+          { "t0": 0.0, "dur": 0.45, "ch": "head", "sem": "tilt_left", "amp": "medium" },
+          { "t0": 0.5, "dur": 0.7, "ch": "head", "sem": "shake", "amp": "small" },
+          { "t0": 0.05, "dur": 1.2, "ch": "torso", "sem": "lean_back", "amp": "small" }
+        ],
+        "gaze": [{ "t0": 0.0, "dur": 1.5, "target": "player" }],
+        "expression": [{ "t0": 0.0, "dur": 1.8, "emotion": "skeptical", "intensity": 0.85 }]
+      }
+    },
+    {
+      "id": "praise",
+      "来源": "mock/praise",
+      "内部意图": "被夸了，嘴上不承认但有点受用",
+      "want_to_convey": ["有点得意", "嘴硬"],
+      "正确选项": "被夸了，嘴上不肯承认，心里其实有点受用",
+      "plan": {
+        "turn_id": 3,
+        "intent": "被夸了，嘴上不承认但有点受用",
+        "self_check": { "want_to_convey": ["有点得意", "嘴硬"] },
+        "utterance": { "text": "……这算什么，正常发挥。", "prosody": { "rate": 1.01, "pitch_shift": 0.032, "volume": 0.88 } },
+        "timeline": [
+          { "t0": 0.0, "dur": 0.7, "ch": "head", "sem": "look_away", "amp": "small" },
+          { "t0": 0.78, "dur": 0.9, "ch": "head", "sem": "tilt_right", "amp": "small" }
+        ],
+        "gaze": [{ "t0": 0.0, "dur": 1.4, "target": "away" }],
+        "expression": [{ "t0": 0.0, "dur": 1.8, "emotion": "shy", "intensity": 0.7 }]
+      }
+    },
+    {
+      "id": "comfort",
+      "来源": "mock/sad",
+      "内部意图": "不直接安慰，先确认对方想不想说",
+      "want_to_convey": ["在意", "但不逼对方"],
+      "正确选项": "她看出你不好受，愿意听，但不打算逼你说",
+      "plan": {
+        "turn_id": 4,
+        "intent": "不直接安慰，先确认对方想不想说",
+        "self_check": { "want_to_convey": ["在意", "但不逼对方"] },
+        "utterance": { "text": "嗯……那你想说就说。", "prosody": { "rate": 1.0, "pitch_shift": 0.016, "volume": 0.88 } },
+        "timeline": [
+          { "t0": 0.0, "dur": 1.2, "ch": "torso", "sem": "lean_forward", "amp": "small" },
+          { "t0": 0.3, "dur": 1.2, "ch": "head", "sem": "tilt_left", "amp": "small" }
+        ],
+        "gaze": [{ "t0": 0.0, "dur": 1.8, "target": "player" }],
+        "expression": [{ "t0": 0.0, "dur": 1.8, "emotion": "worried", "intensity": 0.6 }]
+      }
+    },
+    {
+      "id": "farewell",
+      "来源": "mock/farewell",
+      "内部意图": "道别，随口一句但记住了",
+      "want_to_convey": ["告别", "不煽情"],
+      "正确选项": "她在跟你道别，说得很随意，没多余的客套",
+      "plan": {
+        "turn_id": 5,
+        "intent": "道别，随口一句但记住了",
+        "self_check": { "want_to_convey": ["告别", "不煽情"] },
+        "utterance": { "text": "嗯，下次再说。", "prosody": { "rate": 0.99, "pitch_shift": 0.0, "volume": 0.88 } },
+        "timeline": [
+          { "t0": 0.0, "dur": 1.5, "ch": "arm_r", "sem": "wave", "amp": "small" },
+          { "t0": 0.2, "dur": 0.8, "ch": "head", "sem": "nod", "amp": "small" }
+        ],
+        "gaze": [{ "t0": 0.0, "dur": 1.6, "target": "player" }],
+        "expression": [{ "t0": 0.0, "dur": 1.8, "emotion": "relaxed", "intensity": 0.5 }]
+      }
+    },
+    {
+      "id": "thinking",
+      "来源": "mock/question",
+      "内部意图": "被问到不确定的事，先想一下",
+      "want_to_convey": ["认真考虑", "不确定"],
+      "正确选项": "被问住了，她说要先想一想再答",
+      "plan": {
+        "turn_id": 6,
+        "intent": "被问到不确定的事，先想一下",
+        "self_check": { "want_to_convey": ["认真考虑", "不确定"] },
+        "utterance": { "text": "让我想想……", "prosody": { "rate": 1.02, "pitch_shift": 0.048, "volume": 0.88 } },
+        "timeline": [
+          { "t0": 0.0, "dur": 1.4, "ch": "head", "sem": "look_up", "amp": "small" },
+          { "t0": 1.5, "dur": 0.9, "ch": "head", "sem": "tilt_right", "amp": "small" }
+        ],
+        "gaze": [{ "t0": 0.0, "dur": 1.4, "target": "up" }],
+        "expression": [{ "t0": 0.0, "dur": 1.8, "emotion": "thinking", "intensity": 0.8 }]
+      }
+    },
+    {
+      "id": "confused",
+      "来源": "mock/fallback-2",
+      "内部意图": "对方说了什么，但没完全接收到",
+      "want_to_convey": ["困惑"],
+      "正确选项": "她没听懂你想说什么，有点茫然",
+      "plan": {
+        "turn_id": 7,
+        "intent": "对方说了什么，但没完全接收到",
+        "self_check": { "want_to_convey": ["困惑"] },
+        "utterance": { "text": "……你想说什么？", "prosody": { "rate": 1.01, "pitch_shift": 0.032, "volume": 0.88 } },
+        "timeline": [
+          { "t0": 0.0, "dur": 0.9, "ch": "head", "sem": "tilt_left", "amp": "medium" },
+          { "t0": 0.95, "dur": 0.9, "ch": "shoulders", "sem": "shrug", "amp": "small" }
+        ],
+        "gaze": [{ "t0": 0.0, "dur": 1.5, "target": "player" }],
+        "expression": [{ "t0": 0.0, "dur": 1.8, "emotion": "confused", "intensity": 0.7 }]
+      }
+    },
+    {
+      "id": "perfunctory",
+      "来源": "mock/fallback-3",
+      "内部意图": "敷衍一下",
+      "want_to_convey": ["敷衍", "不投入"],
+      "正确选项": "她懒得接这话，随口应一下就过去了",
+      "plan": {
+        "turn_id": 8,
+        "intent": "敷衍一下",
+        "self_check": { "want_to_convey": ["敷衍", "不投入"] },
+        "utterance": { "text": "行吧。", "prosody": { "rate": 0.99, "pitch_shift": 0.008, "volume": 0.88 } },
+        "timeline": [
+          { "t0": 0.0, "dur": 0.55, "ch": "head", "sem": "nod", "amp": "small" },
+          { "t0": 0.65, "dur": 1.2, "ch": "head", "sem": "look_away", "amp": "small" }
+        ],
+        "gaze": [{ "t0": 0.0, "dur": 1.2, "target": "away" }],
+        "expression": [{ "t0": 0.0, "dur": 1.8, "emotion": "tired", "intensity": 0.55 }]
+      }
+    },
+    {
+      "id": "tired_denial",
+      "来源": "few-shot-1",
+      "内部意图": "不承认累，但用偏头暴露一点疲惫",
+      "want_to_convey": ["嘴硬", "有点累"],
+      "正确选项": "她不肯承认自己累，但身体已经有点撑不住",
+      "plan": {
+        "turn_id": 9,
+        "intent": "不承认累，但用偏头暴露一点疲惫",
+        "self_check": { "want_to_convey": ["嘴硬", "有点累"] },
+        "utterance": { "text": "……没有啊，只是没睡好。", "prosody": { "rate": 0.92, "pitch_shift": -0.08, "volume": 0.85 } },
+        "timeline": [
+          { "t0": 0.0, "dur": 0.9, "ch": "head", "sem": "tilt_right", "amp": "small" },
+          { "t0": 0.5, "dur": 1.0, "ch": "torso", "sem": "lean_back", "amp": "small" }
+        ],
+        "gaze": [{ "t0": 0.2, "dur": 1.4, "target": "away" }],
+        "expression": [{ "t0": 0.0, "dur": 1.8, "emotion": "tired", "intensity": 0.6 }]
+      }
+    },
+    {
+      "id": "awkward_thanks",
+      "来源": "mock/thanks",
+      "内部意图": "接受道谢，但不擅长被谢",
+      "want_to_convey": ["无所谓", "有点不自在"],
+      "正确选项": "你道谢让她有点不自在，她想把这事带过去",
+      "plan": {
+        "turn_id": 10,
+        "intent": "接受道谢，但不擅长被谢",
+        "self_check": { "want_to_convey": ["无所谓", "有点不自在"] },
+        "utterance": { "text": "……嗯，不用谢。", "prosody": { "rate": 1.0, "pitch_shift": 0.008, "volume": 0.88 } },
+        "timeline": [
+          { "t0": 0.0, "dur": 0.9, "ch": "head", "sem": "look_away", "amp": "small" },
+          { "t0": 0.85, "dur": 1.0, "ch": "arms", "sem": "palm_up", "amp": "small" }
+        ],
+        "gaze": [{ "t0": 0.0, "dur": 1.0, "target": "away" }],
+        "expression": [{ "t0": 0.0, "dur": 1.8, "emotion": "shy", "intensity": 0.55 }]
+      }
+    }
+  ]
+}

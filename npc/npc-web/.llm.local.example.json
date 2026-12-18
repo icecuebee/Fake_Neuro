@@ -1,0 +1,5 @@
+{
+  "endpoint": "https://api.deepseek.com/v1",
+  "model": "deepseek-flash",
+  "apiKey": "在这里填你自己的 key（sk-...）"
+}
