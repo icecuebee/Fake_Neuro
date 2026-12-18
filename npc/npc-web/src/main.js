@@ -39,6 +39,7 @@ import { loadVRM, readMeta, inspect } from './avatar/load.js';
 import { createRig } from './play/rig.js';
 import { createIdle } from './play/idle.js';
 import { createPlayer } from './play/player.js';
+import { connectPlayer } from './link/panel.js';
 import { createRoleplayPlayer, parseRoleplay } from './play/roleplay.js';
 import { assessHand, resolveHand } from './brain/handIntent.js';
 import { createSceneReader } from './perceive/environment.js';
@@ -95,7 +96,9 @@ const samples = pair && /^[AGHER]{2}$/.test(pair) ? pair : null;
 const AVATAR_URL = samples ? '/__sample/'+samples[0]+'.vrm' : '/avatar.vrm';
 
 async function main() {
-  const ui = createUI(await localProfile());
+  const demo = import.meta.env.MODE === 'npc-demo';
+  const linked = import.meta.env.DEV && (demo || import.meta.env.MODE === 'npc-link');
+  const ui = createUI(linked ? null : await localProfile(), linked);
   const stage = createStage(document.getElementById('view'));
 
   ui.boot('正在加载 VRM', samples ? `NPC ${samples[0]} · 玩家 ${samples[1]}` : '正在加载两具角色…');
@@ -1845,6 +1848,15 @@ async function main() {
 
   /* ── 自检：跑一遍 few-shot，确认词表和校验器没脱节 ── */
   runSelfCheck(rig);
+
+  if (linked) connectPlayer({
+    demo,
+    ready: () => !document.hidden && !frozen && !busy && !player.playing && !tts.speaking &&
+      !playerGesture.playing && !playerCup.active && !interactions.active && !cupControl.active &&
+      !ui.el.input.value.trim() && brain.mode === 'mock',
+    // 已结构化的输入不再交给语 C 解析器，括号里的原话不触发操作。
+    play: sendLine,
+  });
 
   // 方便在控制台里手动调
   window.__npc = {

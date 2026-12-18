@@ -29,7 +29,7 @@ for /f "tokens=*" %%v in ('node -v') do set NODEV=%%v
 echo  [OK] Node %NODEV%
 
 REM ---- install deps if missing ----
-if not exist "node_modules" (
+if not exist "node_modules\.bin\vite.cmd" (
   echo  [..] First run: installing dependencies, this takes ~1 minute...
   call npm ci --no-audit --no-fund
   if errorlevel 1 (
@@ -47,7 +47,10 @@ echo  Keep this window open. Press Ctrl+C to stop.
 echo  --------------------------------------------
 echo.
 
-call npm run dev
+set "TASK=dev"
+if /i "%~1"=="demo" set "TASK=demo"
+if /i "%~1"=="link" set "TASK=link"
+call npm run %TASK%
 set EXITCODE=%errorlevel%
 
 echo.

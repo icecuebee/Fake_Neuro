@@ -437,3 +437,23 @@ kbd {
 #cup-actions button:hover { background:#3b5662; }
 #cup-actions #held-offer, #cup-actions #held-join { background:#99e1d4; color:#122428; }
 #cup-actions #held-cancel { background:transparent; }
+
+#player-link {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  max-width: min(380px, 85vw);
+  padding: 11px 15px;
+  display: grid;
+  gap: 4px;
+  color: var(--fg);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 13px;
+}
+#player-link span { color: #abd4fc; }
+#player-link small { overflow-wrap: anywhere; max-height: 54px; overflow: auto; }
+#player-link small:empty { display: none; }
+#player-link button:not([hidden]) { margin-top: 4px; background: #275993; color: white; }
+#player-link button:disabled { opacity: .6; }

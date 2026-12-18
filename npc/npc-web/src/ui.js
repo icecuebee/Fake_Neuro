@@ -48,7 +48,7 @@ export function saveSettings(s) {
 
 const $ = (id) => document.getElementById(id);
 
-export function createUI(profile = null) {
+export function createUI(profile = null, offlineOnly = false) {
   const el = {
     boot: $('boot'),
     bootTitle: $('boot')?.querySelector('.boot-title'),
@@ -94,7 +94,13 @@ export function createUI(profile = null) {
     minimap: $('minimap'),
   };
 
-  let settings = loadSettings();
+  let settings = offlineOnly
+    ? { mode: 'mock', tts: false, debug: false, endpoint: '', model: '', apiKey: '' }
+    : loadSettings();
+  if (offlineOnly) {
+    el.brainMode.disabled = true;
+    el.saveSettings.disabled = true;
+  }
   const localOption = el.brainMode.querySelector('[value="local"]');
   localOption.disabled = !profile;
   const manual = { endpoint: settings.endpoint, model: settings.model, apiKey: settings.apiKey };
@@ -109,7 +115,7 @@ export function createUI(profile = null) {
     el.llmModel.value = local ? profile.model : manual.model;
     el.llmKey.value = local ? '' : manual.apiKey;
     el.llmKey.placeholder = local ? '已加载 · 仅服务端使用' : 'sk-…';
-    $('llm-source').textContent = local ? '已载入 .llm.local.json · ' + profile.model
+    $('llm-source').textContent = offlineOnly ? '联调仅使用离线规则，未加载个人配置' : local ? '已载入 .llm.local.json · ' + profile.model
       : profile ? '本地配置可用，可切换到 LLM（本地配置）' : '本地配置不可用，可使用规则或手动模式';
   }
   displaySource();
@@ -127,7 +133,7 @@ export function createUI(profile = null) {
     settings = {
       ...settings,
       local,
-      mode: local ? 'llm' : el.brainMode.value,
+      mode: offlineOnly ? 'mock' : local ? 'llm' : el.brainMode.value,
       endpoint: local ? LOCAL_ENDPOINT : el.llmEndpoint.value.trim(),
       model: local ? profile.model : el.llmModel.value.trim(),
       apiKey: local ? '' : el.llmKey.value.trim(),

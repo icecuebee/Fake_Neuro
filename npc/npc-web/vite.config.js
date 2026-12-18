@@ -2,8 +2,11 @@ import { defineConfig } from 'vite';
 import { localModels } from './scripts/model-files.mjs';
 import { localLLM } from './local-llm.mjs';
 
-export default defineConfig({
-  plugins: [localLLM, localModels],
+import { playerLink } from './scripts/link-server.mjs';
+
+export default defineConfig(({ mode }) => ({
+  plugins: [localModels, ['npc-demo','npc-link'].includes(mode)
+    ? playerLink({ demo: mode === 'npc-demo' }) : localLLM],
   server: {
     fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '*.local.json', '**/*.local.json'] },
     watch: { ignored: ['**/*.local.json'] },
@@ -17,4 +20,4 @@ export default defineConfig({
     // VRM 模型 17MB，不要内联
     assetsInlineLimit: 0,
   },
-});
+}));

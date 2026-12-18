@@ -4,6 +4,8 @@
 
 ## 先跑一次
 
+要体验玩家端 HTTP 输入，请先看[三个启动入口](../README.md)，双击 [start-demo.cmd](start-demo.cmd) 可以直接联调。以下说明适用于原版独立体验。
+
 在 Windows 双击 [start.cmd](start.cmd)，也可以在本目录运行 `npm run dev`。以终端显示的本机地址为准，通常是 [localhost:5178](http://localhost:5178/)。首次运行请看[迁移与安装说明](../README.md)。本机已有的 `public/avatar.vrm` 会保留，缺失时自动使用仓库中的示例角色。
 
 按 **F2** 选择「离线规则」，关闭语音，保持「NPC 同意后自动走近」开启。用「杯子位置」选择实验条件，再按 F2 收起。离线体验无需密钥。
