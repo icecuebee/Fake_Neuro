@@ -13,6 +13,11 @@ import {
   VRM8087383217573817818,
 } from "@/assets";
 
+const localModels = import.meta.glob<string>(
+  ["../assets/models/262410318834873893.vrm", "../assets/models/3636451243928341470.vrm"],
+  { eager: true, query: "?url", import: "default" },
+);
+
 export const Experience = () => {
   const controlsRef = useRef<CameraControls>(null);
   // 安全模式：关掉泛光，老显卡也能跑
@@ -23,10 +28,13 @@ export const Experience = () => {
     throw new Error("测试崩溃 (?boom=1)：这是故意的，用来验证提示页");
   }
 
-  const avatarMap = {
+  const avatarMap: Record<string, string> = {
     "Avatar 3": VRM8087383217573817818,
     "Avatar 4": VRM3859814441197244330,
-  } as const;
+  };
+  for (const [path, url] of Object.entries(localModels)) {
+    avatarMap[path.includes("262410") ? "Avatar 1" : "Avatar 2"] = url;
+  }
   type AvatarKey = keyof typeof avatarMap;
 
   const { avatar: avatarKey } = useControls("VRM", {
@@ -44,7 +52,7 @@ export const Experience = () => {
   const customRy = params.has("ry") ? Number(params.get("ry")) : Math.PI;
 
   const avatar = customVrm || avatarMap[avatarKey as AvatarKey];
-  const avatarRotationY = customVrm ? customRy : Math.PI;
+  const avatarRotationY = customVrm ? customRy : avatarKey === "Avatar 2" ? 0 : Math.PI;
 
   return (
     <>

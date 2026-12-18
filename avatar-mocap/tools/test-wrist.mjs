@@ -87,7 +87,7 @@ for (const name of readdirSync(folder).filter((s) => s.endsWith(".vrm"))) {
   }
   console.log(name, "both hands OK");
 }
-assert.equal(hands, 4);
+assert.ok(hands >= 4);
 const m = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: 0 }));
 m[9].y = 1;
 m[17].x = 1;

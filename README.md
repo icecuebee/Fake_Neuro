@@ -1,5 +1,9 @@
 # Fake_Neuro
 
+[协作约定](AGENTS.md) · [双方进度](docs/开发进度.md) · [接口与模拟器](shared/API.md) · [NPC 接手说明](npc/AGENTS.md)
+
+玩家端使用 dev-player，NPC 端使用 dev-npc。集成前在根目录执行 `python shared/test_contract.py`。
+
 ## NPC 开发者快速联调
 
 Windows x64 下载并完整解压仓库，进入 [NPC-Link-v1](NPC-Link-v1/README.md)，保留隐藏目录。先运行 04-Check.bat，再运行 01-Start.bat 和 02-Receive.bat。网页点击“发送测试事件”即可验证接收端。RealSense 用 03-RealSense.bat。

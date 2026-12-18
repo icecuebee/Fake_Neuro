@@ -15,3 +15,16 @@
 /NPC-Link-v1.zip
 **/262410318834873893.vrm
 **/3636451243928341470.vrm
+
+/KinectVR-master/
+/orbbec/*
+!/orbbec/*.bat
+/depth-tool/*.exe
+/depth-tool/*.obj
+/tools/history_dump.txt
+/交接包/*.jsonl
+/NPC-Link-v1/avatar-mocap/dist-link/assets/index-Cc2zZSVr.js
+*.pem
+*.key
+*.pcm
+.venv/

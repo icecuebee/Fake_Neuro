@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NPC HTTP event v1",
+  "type": "object",
+  "required": [
+    "id",
+    "session",
+    "version",
+    "at",
+    "kind",
+    "actions",
+    "utterance",
+    "text",
+    "provider",
+    "analysis"
+  ],
+  "properties": {
+    "session": {
+      "type": "string"
+    },
+    "utterance": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string"
+    },
+    "provider": {
+      "type": "string"
+    },
+    "id": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "version": {
+      "const": 1
+    },
+    "at": {
+      "type": "integer"
+    },
+    "kind": {
+      "enum": [
+        "text",
+        "motion",
+        "voice"
+      ]
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "analysis": {
+      "type": "object"
+    }
+  }
+}
