@@ -49,17 +49,56 @@ export function loadProfile(): Profile {
 }
 export let profile = loadProfile();
 export let enabled = true;
+let disk=false;
+let writes=Promise.resolve();
+export let profileStatus="";
+function status(value:string){
+  profileStatus=value;
+  window.dispatchEvent(new Event("profile-status"));
+}
+function persist(){
+  try{if(Object.keys(profile).length)localStorage.setItem(key+"-enabled",String(enabled));else localStorage.removeItem(key+"-enabled")}catch{}
+  if(!disk)return;
+  const body=JSON.stringify({profile,enabled});
+  writes=writes.then(async()=>{
+    const r=await fetch("/local-profile",{method:"POST",headers:{"X-Calibration":"v2","Content-Type":"application/json"},body,keepalive:true,signal:AbortSignal.timeout(4000)});
+    if(!r.ok)throw Error();
+    status("本机已保存");
+  }).catch(()=>status("文件写入失败，请检查本机服务"));
+}
+export async function restorePersonal(){
+  disk=true;
+  try{enabled=localStorage.getItem(key+"-enabled")!=="false"}catch{}
+  try{
+    const r=await fetch("/local-profile",{headers:{"X-Calibration":"v2"},cache:"no-store",signal:AbortSignal.timeout(2500)});
+    if(!r.ok)throw Error();
+    const data=await r.json();
+    if(data.profile){
+      profile=data.profile;
+      enabled=data.enabled;
+      try{
+        localStorage.setItem(key,JSON.stringify(profile));
+        localStorage.setItem(key+"-enabled",String(enabled));
+      }catch{}
+      status("本机已恢复");
+    }else if(Object.keys(profile).length)persist();
+  }catch{status("暂用浏览器样本")}
+}
 export function enablePersonal(value: boolean) {
   enabled = value;
+  persist();
 }
 export function saveProfile(next: Profile) {
-  if (Object.keys(next).length) localStorage.setItem(key, JSON.stringify(next));
-  else {
-    localStorage.removeItem(oldKey);
-    localStorage.removeItem(key);
-  }
+  try {
+    if (Object.keys(next).length) localStorage.setItem(key, JSON.stringify(next));
+    else {
+      localStorage.removeItem(oldKey);
+      localStorage.removeItem(key);
+    }
+  } catch (error) { if(!disk)throw error; }
   profile = next;
   enabled = true;
+  persist();
 }
 export function median(rows: Row[]) {
   return rows[0].map(

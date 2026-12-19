@@ -171,6 +171,9 @@ let previous = "";
 let pending = "";
 let changed = 0;
 let recording: { track: MotionTrack; start: number } | undefined;
+export function canSampleSemantics(){
+  return !recording && !observer.calibrating && !document.hidden;
+}
 export function beginVoice() {
   recording = { track: new MotionTrack(), start: performance.now() };
   recording.track.sample(0, currentActions());

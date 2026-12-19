@@ -530,6 +530,9 @@ export const VRMAvatar: React.FC<VRMAvatarProps> = ({ avatar, rotationY = 0, ...
     }
 
     currentVrm.update(delta);
+    if (videoElement && document.getElementById("npc-scene")) {
+      window.dispatchEvent(new CustomEvent("mapped-player", {detail: currentVrm}));
+    }
   });
 
   return (
