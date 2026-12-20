@@ -39,6 +39,21 @@ body {
   transition: width 0.25s ease;
 }
 
+#open-lounge {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: #abd4fc;
+  border-radius: 9px;
+  padding: 8px 13px;
+  font-size: 14px;
+  text-decoration: none;
+}
+#open-lounge:hover { background: #203957; }
+@media(min-width:850px){#app.panel-open #open-lounge{right:396px}}
+
 /* 调试面板打开时让画布让出宽度，否则角色会被面板切掉一半 */
 #app.panel-open #view {
   width: calc(100% - 380px);

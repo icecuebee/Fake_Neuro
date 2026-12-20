@@ -7,6 +7,16 @@ header{height:clamp(60px,8vh,84px);flex:none}
 h1{font-size:22px;letter-spacing:.08em}
 svg{color:#d9743f}
 #preset{margin-left:6px}
+.cast{display:flex;align-items:center;gap:7px;font-size:14px;font-weight:600;white-space:nowrap}
+#cast{font-weight:500;background:#e4f2ed;border-color:#95bcac;color:#075647}
+#single{font-size:14px;text-decoration:none;color:var(--green);padding:6px;white-space:nowrap}
+#single:hover{text-decoration:underline}
+#cards [hidden],#social-bar [hidden]{display:none}
+#social-bar #solo{color:#65736d}
+@media(max-width:1120px){header{gap:6px}header #title{display:none}header small{margin-right:0;font-size:12px}}
+@media(max-width:960px){header{height:auto;min-height:60px;flex-wrap:wrap;padding:7px 0}header small{display:none}header #settings{margin-left:auto}}
+@media(max-width:820px){header h1{display:none}header #preset{margin-left:0}header :is(button,select,#single){font-size:13px;padding:6px}}
+@media(max-width:680px){header #settings{margin-left:0}}
 small{color:var(--green);margin-left:auto;margin-right:8px;font-weight:500}
 small:before{content:'';display:inline-block;width:8px;height:8px;background:#449983;border-radius:50%;margin-right:7px}
 main{display:grid;grid-template-columns:minmax(0,1fr) clamp(328px,25vw,420px);gap:16px;flex:1;min-height:0}

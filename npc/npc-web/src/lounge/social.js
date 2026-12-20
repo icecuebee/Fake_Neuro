@@ -53,19 +53,22 @@ export function bindSocial(run,log){
     finally{defer();}
   }
   chat.onclick=()=>start();
-  auto.onclick=()=>{
-    enabled=!enabled;
+  auto.onclick=()=>setAuto(!enabled);
+  function setAuto(on){
+    enabled=on;
     auto.setAttribute('aria-pressed',enabled);
     auto.textContent=enabled?'自主交流开':'自主交流关';
     if(!enabled)run.stop();
     else next=performance.now()+5500;
-  };
+  }
   for(const type of ['keydown','pointerdown'])document.addEventListener(type,defer,true);
   setInterval(()=>{
-    if(!enabled||performance.now()<next||document.hidden||document.querySelector('dialog[open]')||
+    if(!enabled||!run.hasPeer()||performance.now()<next||document.hidden||document.querySelector('dialog[open]')||
        document.getElementById('line').value.trim())return;
     if(run.snapshot().busy||!run.available()){defer();return;}
     defer();void start(true);
   },500);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)run.stop();defer();});
+  // Rejoining does not silently restart potentially billable conversations.
+  return ()=>setAuto(false);
 }

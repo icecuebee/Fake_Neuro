@@ -21,9 +21,11 @@ async function start(){
   const world=createWorld(scene);
   const badges=new Map();
   const cards=new Map();
+  const cast=$('#cast');
+  let changing=false;
   for(const actor of world.actors.values()){
     if(actor.kind!=='npc')continue;
-    $('#to').add(new Option('对'+actor.name+'说',actor.id));
+    cast.add(new Option('1 位 · '+actor.name,actor.id));
     const card=document.createElement('div');
     card.className='card';
     card.style.setProperty('--ink',actor.color);
@@ -52,12 +54,37 @@ async function start(){
   }
   const stage=await buildStage($('canvas'),world);
   const run=await createSession(stage,world,log);
-  bindSocial(run,log);
+  const pauseSocial=bindSocial(run,log);
+  function updateCast(){
+    const state=run.snapshot();
+    const solo=state.actors.length===1;
+    const ids=state.actors.map(a=>a.id);
+    cast.value=solo?ids[0]:'all';
+    for(const [id,card] of cards){
+      card.hidden=!ids.includes(id);
+      if(card.hidden)badges.get(id).hidden=true;
+    }
+    const to=$('#to'),old=to.value;
+    to.replaceChildren();
+    if(!solo)to.add(new Option('对大家说','all'));
+    for(const a of state.actors)to.add(new Option('对'+a.name+'说',a.id));
+    if(!solo&&ids.includes(old)&&!to.disabled)to.value=old;
+    to.disabled=solo;
+    $('#line').placeholder='输入一句话，或试试「'+state.actors.at(-1).name+'，坐下」';
+    for(const el of all('#proposal,#chat,#auto'))el.hidden=solo;
+    $('#solo').hidden=!solo;
+    if(solo)pauseSocial();
+    show(state);
+  }
+  cast.onchange=async()=>{
+    changing=true;
+    cast.disabled=true;
+    try{await run.setRoster(cast.value);}
+    finally{changing=false;updateCast();}
+    cast.blur();
+  };
+  updateCast();
   if(joint&&parent!==window){
-    const single=document.createElement('button');
-    single.textContent='切回单人';
-    single.onclick=()=>location.replace('/');
-    $('#social-bar').append(single);
     window.addEventListener('message',e=>{
       if(e.source!==parent||e.origin!=='http://127.0.0.1:4180'||e.data?.type!=='npc-panel')return;
       $('#media').showModal();
@@ -101,10 +128,12 @@ async function start(){
     }
     for(const btn of all('[data-place]'))btn.setAttribute('aria-pressed',btn.dataset.place===state.holder);
     for(const btn of all('[data-say],#send,#wave'))btn.disabled=state.busy&&!state.social;
+    cast.disabled=changing||(state.busy&&!state.social);
+    cast.title=cast.disabled?'当前回应结束后可调整人数':'留在本场景，选择在场的 NPC';
     $('#proposal').disabled=state.busy;
     $('#screen').textContent=state.screen?'收起屏风':'展开屏风';
     $('#light').textContent=state.light?'关闭落地灯':'打开落地灯';
-    $('#state').textContent=(state.mode==='llm'?'API':'本地模拟')+(state.busy?' · 互动中':' · 3 人');
+    $('#state').textContent=(state.mode==='llm'?'API':'本地模拟')+(state.busy?' · 互动中':' · 共 '+(state.actors.length+1)+' 人');
     $('#signal').textContent=(state.live?'真人跟踪':joint?'等待动捕 · 可打字':'键盘模式')+(state.voice?' · 朗读中':'');
     $('#chat').disabled=state.busy&&!state.social;
     $('#chat').textContent=state.social?'结束交谈':$('#proposal').value==='talk'?'让她们聊聊':'发出邀请';

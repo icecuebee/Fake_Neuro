@@ -27,7 +27,7 @@ export async function createSession(stage,world,log){
   const {scene,occluder,nodes}=stage;
   const people=[...world.actors.values()];
   const models=new Map(await Promise.all(people.map(async p=>[p.id,await loadVRM(p.model)])));
-  const actors=people.filter(p=>p.kind==='npc').map(p=>{
+  const roster=people.filter(p=>p.kind==='npc').map(p=>{
     const vrm=models.get(p.id);
     scene.add(vrm.scene);
     vrm.scene.position.set(p.x,0,p.z);
@@ -37,10 +37,13 @@ export async function createSession(stage,world,log){
       mind:disposition(p.style),lips:createLipsync({seed:7}),history:[],notebook:createNotebook(),objects:[],speaking:false,observed:null};
   });
   const joint=import.meta.env.MODE==='npc-joint'&&parent!==window;
-  const media=mediaControls(joint,actors,log);
+  // Keep loaded models, personalities and voice assignments stable. Only active
+  // residents participate in simulation, perception, collisions and dialogue.
+  const actors=roster.slice();
+  const media=mediaControls(joint,roster,log);
   if(joint)connectPose();
   const me=world.actors.get('player_1');
-  const motion=createPlayerMotion({vrm:models.get(me.id),scene,npc:actors[0].rig,tintAmount:0});
+  const motion=createPlayerMotion({vrm:models.get(me.id),scene,npc:{getHeadWorld:p=>actors[0].rig.getHeadWorld(p)},tintAmount:0});
   const {body,playerAvatar,playerGesture}=motion;
   const home=()=>body.teleport(me.x,me.z,me.yaw);
   home();
@@ -76,7 +79,7 @@ export async function createSession(stage,world,log){
       a.frame=a.gate.update(self,entities.filter(e=>e.id!==a.id),time);
       const entry=a.entry=a.frame.entities.find(e=>e.id===me.id);
       const other=actors.find(b=>b!==a);
-      const peer=perceived(a,other.id);
+      const peer=other&&perceived(a,other.id);
       const hand=peer?.seen&&peer.visibleBones.includes('rightHand')&&other.rig.readPalm('right');
       if(hand&&hand.point.y>other.rig.getHeadWorld(new T.Vector3()).y-.16&&
           !occluder.query(self.eye,hand.point))a.raisedUntil=time+4;
@@ -117,8 +120,10 @@ export async function createSession(stage,world,log){
         expressions:play.expressions,blink:drift.blink,mouth:a.lips.active?a.lips.sample():play.mouth,gaze:play.gaze,
         gazeTarget:target,headWant:target&&!a.move?.phase?1:0,saccade:drift.saccade,camera:stage.camera});
     }
-    const action=motion.advance(t,actors[0].entry??hidden,dt,(_,epoch,time,measured)=>{
-      for(const b of actors.slice(1))b.pipeline.push(measured,time,epoch,b.entry??hidden);
+    // The shared player sampler always owns the original first pipeline.
+    const primary=actors.includes(roster[0])?roster[0].entry:hidden;
+    const action=motion.advance(t,primary??hidden,dt,(_,epoch,time,measured)=>{
+      for(const b of actors)if(b.pipeline!==motion.pipeline)b.pipeline.push(measured,time,epoch,b.entry??hidden);
     });
     sync();
     if(t-lastSense<.075)return;
@@ -192,7 +197,8 @@ export async function createSession(stage,world,log){
     if(busy)return;
     busy=true;
     try{
-      const named=actors.find(a=>input.startsWith(a.name));
+      const named=roster.find(a=>input.startsWith(a.name));
+      if(named&&!actors.includes(named)){log(null,named.name+'当前不在场。');return;}
       const text=named?input.slice(named.name.length).replace(/^[，,、\s]+/,'')||'你好':input;
       const to=named?.id??target;
       log(me,input,to);
@@ -206,6 +212,7 @@ export async function createSession(stage,world,log){
       if(!listeners.length){await speaking;log(null,'对方没有听到，试着走近一点。');return;}
       const suggestion=/^(?:你们|请你们|两位|请)?(靠近一点|走近一点|握个?手|击个?掌|递杯子?|递个杯子|把杯子递给对方)[吧呀！!。？?]*$/.exec(text)?.[1];
       if(suggestion){
+        if(actors.length<2){log(null,'需要两位 NPC 才能一起互动。');await speaking;return;}
         for(const a of listeners)remember(a,'玩家',input);
         await speaking;
         busy=false;
@@ -275,7 +282,7 @@ export async function createSession(stage,world,log){
     return view;
   }
   async function converse(request='talk',continuous=false,initiator=null){
-    if(busy||document.hidden)return;
+    if(busy||document.hidden||actors.length<2)return;
     sync();perceive(now());
     const [left,right]=actors;
     let first=round%2?right:left;
@@ -424,6 +431,52 @@ export async function createSession(stage,world,log){
     if(holder===me.id)playerGesture.play('reach_out',now(),{sustain:true});
     sync();perceive(now());
   }
+  async function setRoster(id){
+    const next=roster.filter(a=>id==='all'||a.id===id);
+    if(!next.length||busy&&!meeting)return false;
+    for(const a of next){
+      if(actors.includes(a))continue;
+      const spot=a.vrm.scene.position;
+      if(spot.distanceTo(body.pos)<.45||next.some(b=>b!==a&&b.vrm.scene.position.distanceTo(spot)<.45)){
+        log(null,a.name+'的入场位置被占用，请先移开或点「玩家归位」。');
+        return false;
+      }
+    }
+    if(meeting){
+      stop();
+      while(meeting)await pause(24);
+      if(busy)return false;
+    }
+    for(const a of actors){
+      if(next.includes(a))continue;
+      if(pair.carrying(a)){
+        const table=a.vrm.scene.position.x<0?'left':'right';
+        place(table);
+        log(null,a.name+'离场前把杯子放回了'+world.get(table).name+'。');
+      }
+      a.player.stop();
+      a.move?.reset();
+      a.rig.reset();
+      a.settleFacing=false;
+      a.vrm.scene.visible=false;
+      a.entry=null;
+    }
+    for(const a of next){
+      a.mind.observation='';
+      a.raisedUntil=0;
+      if(actors.includes(a))continue;
+      a.gate.reset();
+      a.pipeline.reset();
+      a.observed=null;
+      a.vrm.scene.visible=true;
+      a.vrm.scene.updateMatrixWorld(true);
+      a.vrm.springBoneManager?.reset();
+    }
+    actors.splice(0,actors.length,...next);
+    sync();perceive(now());
+    log(null,'现在场上有你和'+actors.map(a=>a.name).join('、')+'。');
+    return true;
+  }
   function toggle(id){
     const item=world.get(id);
     if(item.type!=='lamp'&&!item.enabled&&item.size&&Math.abs(body.pos.x-item.x)<item.size[0]/2+.18&&
@@ -434,12 +487,12 @@ export async function createSession(stage,world,log){
     sync();perceive(now());
   }
   function snapshot(){
-    return {busy,pair:pair.snapshot(),live:live(),mode:media.mode,voice:media.playing,social:!!meeting,models:models.size,holder:world.get('cup').holder,screen:world.get('screen').enabled,
+    return {busy,pair:pair.snapshot(),live:live(),mode:media.mode,voice:media.playing,social:!!meeting,models:actors.length+1,holder:world.get('cup').holder,screen:world.get('screen').enabled,
       light:world.get('light').enabled,actors:actors.map(a=>({
         id:a.id,name:a.name,mood:feeling(a.mind),energy:Math.round(a.mind.energy*100),
         reason:a.mind.reason,position:a.vrm.scene.position.toArray(),yaw:a.rig.stance.state.yaw,
         player:a.entry?.visibility,seen:!!a.entry?.seen,sees:a.sees,
-        peers:a.frame?.entities.filter(e=>e.id!==me.id&&e.seen).map(e=>world.actors.get(e.id).name),
+        peers:a.frame?.entities.filter(e=>e.id!==me.id&&e.seen).map(e=>world.actors.get(e.id).name)??[],
         fact:a.notebook.recall('cup'),speaking:a.speaking,observed:a.observed,
         status:a.status,phase:a.move?.phase,seated:a.move?.seated,crouched:a.move?.crouched,
         owner:world.owner(a.seat)
@@ -459,7 +512,7 @@ export async function createSession(stage,world,log){
   if(joint)connectPlayer({demo:false,onPending:stop,tracking:live,sample:()=>{const m=visions();return m.size?m:null;},
     ready:()=>available()&&!document.getElementById('line').value.trim()&&!document.querySelector('dialog[open]'),
     responding:()=>busy||media.playing,mode:()=>media.mode,play:receive});
-  return {update,say,place,toggle,home,snapshot,labels,available,converse,stop,social:()=>!!meeting,wave(){
+  return {update,say,place,toggle,home,setRoster,snapshot,labels,available,converse,stop,hasPeer:()=>actors.length>1,social:()=>!!meeting,wave(){
     if(meeting)stop();
     if(live())return log(null,'正在跟踪真人，请直接向摄像头挥手。');
     if(world.get('cup').holder===me.id)return log(null,'请先把杯子放回桌上。');
