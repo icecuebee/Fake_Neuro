@@ -2,3 +2,5 @@ NPC-Link-v1/** -text
 *.vrm binary
 *.task binary
 *.onnx binary
+
+/tools/npc-panels-fd5ecf0.patch -text -whitespace

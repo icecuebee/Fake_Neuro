@@ -91,7 +91,26 @@ def safe_replace(src, dst, attempts=12, wait=0.02):
         return False
 
 
+camera_error = "正在连接 D435i"
+
 def camera_loop():
+    global latest_jpeg, latest_depth, latest_jpeg_at, camera_error
+    while not stop_flag.is_set():
+        try:
+            capture()
+        except Exception as exc:
+            with lock:
+                latest_jpeg = latest_depth = b""
+                latest_jpeg_at = 0.0
+                lock.notify_all()
+            message = str(exc)
+            if message != camera_error:
+                print(f"[rs] {message}，3 秒后重新连接。请检查 USB 3 数据线及相机占用。", flush=True)
+            camera_error = message
+            stop_flag.wait(3)
+
+
+def capture():
     global latest_jpeg, latest_jpeg_at, latest_depth
 
     pipeline = rs.pipeline()
@@ -111,12 +130,7 @@ def camera_loop():
 
     try:
         while not stop_flag.is_set():
-            try:
-                frames = align.process(pipeline.wait_for_frames())
-            except Exception as e:
-                print(f"[rs] 取帧失败，稍后重试: {e}", flush=True)
-                time.sleep(0.2)
-                continue
+            frames = align.process(pipeline.wait_for_frames(3000))
             depth = frames.get_depth_frame()
             color = frames.get_color_frame()
             if not depth or not color:
@@ -169,7 +183,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.startswith("/health"):
-            body = json.dumps({"ok": True, "at": latest_jpeg_at}).encode()
+            with lock:
+                at = latest_jpeg_at
+                ok = bool(at and time.time() - at < 1.5)
+                body = json.dumps({"ok": ok, "at": at, "error": "" if ok else (camera_error if not at else "等待新帧")}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self._cors()
@@ -242,9 +259,15 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     threading.Thread(target=disk_writer, daemon=True).start()
-    t = threading.Thread(target=camera_loop, daemon=True)
-    t.start()
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
     print(f"[rs] HTTP 服务 http://127.0.0.1:{PORT}/color.mjpg", flush=True)
-    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    try:
+        camera_loop()
+    except KeyboardInterrupt:
+        stop_flag.set()
+    finally:
+        server.shutdown()
+        server.server_close()
 
 

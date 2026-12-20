@@ -19,8 +19,8 @@ import { observer, resetObservation } from "@/lib/observe";
 import { resetFaceBaseline, updateFaceMetrics } from "@/lib/face-metrics";
 import { setAlignedDepth, getDepthFrame, getDepthSource, isDepthActive, sampleDepth, sampleDepthOfPoints, shouldFlipDepth, temporalMedian } from "@/lib/depth-client";
 
-export const CameraWidget: React.FC = () => {
-  const [start, setStart] = useState<boolean>(false);
+export const CameraWidget: React.FC<{fullPreview?:boolean}> = ({fullPreview=false}) => {
+  const [start, setStart] = useState<boolean>(fullPreview);
   const [cameraName, setCameraName] = useState<string>("");
 
   // 预览默认镜像（像照镜子）。万一你的摄像头驱动已经镜像过一次，加 ?unmirror=1 关掉
@@ -196,6 +196,7 @@ export const CameraWidget: React.FC = () => {
       if(!paired) faceModel.sample();
       drawResults(results);
 
+      if(fullPreview) window.dispatchEvent(new Event("pose-sample"));
       setPersonVisible(Boolean(results.poseLandmarks && results.poseLandmarks.length >= 25));
 
       // 三维身体关键点留给语义层
@@ -358,7 +359,7 @@ export const CameraWidget: React.FC = () => {
               }
             }catch{
               if(cancelled)return;
-              setCameraName("等待 RealSense 彩色和深度画面，请确认已启动新版稳定版");
+              setCameraName("RealSense 未出帧，正在重连 · 检查 USB 3 连接并关闭其他相机程序");
               retry=window.setTimeout(()=>void grab(),450);
             }
           };
@@ -450,6 +451,8 @@ export const CameraWidget: React.FC = () => {
       </button>
 
       <div
+        data-camera-preview=""
+        style={fullPreview?{width:"min(28vw,44vh)",top:"15vh",bottom:"auto"}:undefined}
         className={`absolute right-4 bottom-28 z-999999 aspect-[4/3] w-[min(42vw,640px)] overflow-hidden rounded-[20px] ${
           !start ? "hidden" : ""
         }`}
@@ -457,7 +460,7 @@ export const CameraWidget: React.FC = () => {
         {/* 镜像显示：像照镜子一样（送进 MediaPipe 的仍是原始画面） */}
         <canvas
           ref={drawCanvas}
-          className="absolute top-0 left-0 z-10 h-full w-full bg-black/50"
+          className={`absolute top-0 left-0 z-10 h-full w-full ${fullPreview?"":"bg-black/50"}`}
           style={previewStyle}
         />
         <canvas ref={rsCanvas} style={previewStyle} className={camera==="realsense"?"absolute inset-0 z-[1] h-full w-full":"hidden"} width={640} height={480} />
@@ -471,7 +474,7 @@ export const CameraWidget: React.FC = () => {
       </div>
 
       {start && cameraName && (
-        <div className="fixed right-4 bottom-2 z-20 rounded bg-black/60 px-2 py-1 text-[10px] text-white/60">
+        <div data-camera-stats="" className="fixed right-4 bottom-2 z-20 rounded bg-black/60 px-2 py-1 text-[10px] text-white/60">
           {cameraName}
         </div>
       )}
