@@ -298,7 +298,7 @@ export const CameraWidget: React.FC<{fullPreview?:boolean}> = ({fullPreview=fals
             ctx.stroke();
             ctx.font = "13px sans-serif";
             ctx.fillStyle = d ? "#7ee0a1" : "#ffb020";
-            ctx.fillText(d ? `${(d / 1000).toFixed(2)}m` : "无深度", x + 12, y - 8);
+            ctx.fillText(d ? `${(d / 1000).toFixed(2)}m` : webcam ? "单目估算" : "无深度", x + 12, y - 8);
           }
         }
       }
@@ -493,7 +493,7 @@ export const CameraWidget: React.FC<{fullPreview?:boolean}> = ({fullPreview=fals
             <option value="">浏览器默认摄像头</option>
             {devices.map(d => <option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}
           </select>
-          <span className="text-xs text-slate-200" role="status">{cameraName || "普通摄像头 · 无深度数据"}</span>
+          <span className="text-xs text-slate-200" role="status">{cameraName || "普通摄像头 · 手臂前后位置由单目估算"}</span>
           <button type="button" className="cursor-pointer rounded-lg bg-teal-700 px-4 py-2 text-sm text-white"
             onClick={() => { setCameraName(""); setStart(true); }}>开启普通摄像头</button>
         </div>
@@ -533,7 +533,7 @@ export const CameraWidget: React.FC<{fullPreview?:boolean}> = ({fullPreview=fals
 
       {start && cameraName && (
         <div data-camera-stats="" className="fixed right-4 bottom-2 z-20 rounded bg-black/60 px-2 py-1 text-[10px] text-white/60">
-          {cameraName}
+          {webcam ? <div className="truncate" title={cameraName}>手臂三维估算 · {cameraName}</div> : cameraName}
         </div>
       )}
     </>
