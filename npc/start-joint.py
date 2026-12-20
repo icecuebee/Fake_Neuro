@@ -14,15 +14,25 @@ ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / 'npc' / 'npc-web'
 
 
+def unified_ready(timeout=1):
+    """The capture preview can be identical in the original and unified worktrees."""
+    with urlopen('http://127.0.0.1:5178/__native_ready', timeout=timeout) as r:
+        if r.read(32) != b'native-v1':
+            return False
+    with urlopen('http://127.0.0.1:5178/lounge.html', timeout=timeout) as r:
+        if b'name="npc-runtime" content="unified-v1"' not in r.read(32768):
+            sys.exit('5178 正在运行其他版本的 NPC。请先关闭原联调服务，再启动统一版。')
+    return True
+
+
 def webcam_ready(player):
     """Reuse a native server only when it serves this checkout's preview."""
     try:
         index = (player / 'avatar-mocap/dist-preview/index.html').read_bytes()
         if not index or len(index) > 65536:
             return False
-        with urlopen('http://127.0.0.1:5178/__native_ready', timeout=1) as r:
-            if r.read(32) != b'native-v1':
-                return False
+        if not unified_ready():
+            return False
         with urlopen('http://127.0.0.1:4180/npc/v1/health', timeout=1) as r:
             health = json.loads(r.read(4096))
             if not isinstance(health, dict) or health.get('version') != 1:
@@ -98,9 +108,8 @@ def main():
                 if npc.poll() is not None:
                     sys.exit('NPC 启动失败，请检查 5178 端口。')
                 try:
-                    with urlopen('http://127.0.0.1:5178/__native_ready', timeout=.5) as r:
-                        if r.read(32) == b'native-v1':
-                            break
+                    if unified_ready(timeout=.5):
+                        break
                 except OSError:
                     pass
                 time.sleep(.2)

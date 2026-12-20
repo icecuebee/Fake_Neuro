@@ -45,13 +45,17 @@ class Modes(unittest.TestCase):
 
         with patch.object(Path, 'read_bytes', return_value=b'current'), \
              patch.dict(launcher['webcam_ready'].__globals__) as scope:
+            scope['urlopen'] = MagicMock(side_effect=[reply(b'native-v1'), reply(b'legacy lounge')])
+            with self.assertRaisesRegex(SystemExit, '5178'):
+                launcher['webcam_ready'](root)
+            unified = b'<meta name="npc-runtime" content="unified-v1">'
             for native, health, page, expected in [
                 (b'native-v1', b'{"version":1}', b'current', True),
                 (b'old', b'{"version":1}', b'current', False),
                 (b'native-v1', b'not JSON', b'current', False),
                 (b'native-v1', b'{"version":1}', b'other', False),
             ]:
-                scope['urlopen'] = MagicMock(side_effect=[reply(native),reply(health),reply(page)])
+                scope['urlopen'] = MagicMock(side_effect=[reply(native),reply(unified),reply(health),reply(page)])
                 self.assertEqual(launcher['webcam_ready'](root), expected)
             scope['urlopen'] = MagicMock(side_effect=OSError('offline'))
             self.assertFalse(launcher['webcam_ready'](root))

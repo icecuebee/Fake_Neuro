@@ -15,7 +15,7 @@ async function start(){
   const alternate=params.get('scene')==='studio';
   const scene=alternate?variant(base,studio):base;
   $('#title').textContent='多人互动';
-  document.title=scene.name+' · 多角色体验';
+  document.title=scene.name+' · 多角色体验 · 统一版';
   $('#preset').value=alternate?'studio':'lounge';
   $('#preset').onchange=e=>{location.search='?scene='+e.target.value;};
   const world=createWorld(scene);
@@ -70,7 +70,7 @@ async function start(){
     for(const a of state.actors)to.add(new Option('对'+a.name+'说',a.id));
     if(!solo&&ids.includes(old)&&!to.disabled)to.value=old;
     to.disabled=solo;
-    $('#line').placeholder='输入一句话，或试试「'+state.actors.at(-1).name+'，坐下」';
+    $('#line').placeholder='试试「（点头）你好」或「'+state.actors.at(-1).name+'，坐下」';
     for(const el of all('#proposal,#chat,#auto'))el.hidden=solo;
     $('#solo').hidden=!solo;
     if(solo)pauseSocial();
@@ -91,6 +91,10 @@ async function start(){
     });
   }
   window.__lounge=()=>structuredClone(run.snapshot());
+  $('#interrupt').onclick=()=>run.interrupt();
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&!document.querySelector('dialog[open]'))run.interrupt();
+  });
   const say=async text=>{
     try{await run.say(text,$('#to').value);}
     catch(err){console.error(err);log(null,'这次对话中断了。'+err.message);}
@@ -131,6 +135,7 @@ async function start(){
     cast.disabled=changing||(state.busy&&!state.social);
     cast.title=cast.disabled?'当前回应结束后可调整人数':'留在本场景，选择在场的 NPC';
     $('#proposal').disabled=state.busy;
+    $('#interrupt').hidden=!state.busy||state.social;
     $('#screen').textContent=state.screen?'收起屏风':'展开屏风';
     $('#light').textContent=state.light?'关闭落地灯':'打开落地灯';
     $('#state').textContent=(state.mode==='llm'?'API':'本地模拟')+(state.busy?' · 互动中':' · 共 '+(state.actors.length+1)+' 人');

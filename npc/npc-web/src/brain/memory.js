@@ -54,6 +54,8 @@
 import { createCupHistory } from './cupAgency.js';
 import { DEFAULTS } from '../perceive/gate.js';
 
+import {createExperience} from './experience.js';
+
 export const MEMORY = Object.freeze({
   /** 最近几轮对话进 prompt。规划写死 3 */
   capacity: 3,
@@ -134,6 +136,7 @@ function classify({ seen, visibility, recognition }) {
  * @param {() => number} [cfg.clock] 秒。测试里注入假时钟，页面里用 performance.now()
  */
 export function createMemory(cfg = {}) {
+  const experience=createExperience(cfg.style);
   const cupHistory=createCupHistory();
   const c = {
     ttl: cfg.ttl ?? DEFAULTS.ttl,
@@ -406,6 +409,7 @@ export function createMemory(cfg = {}) {
   }
 
   function reset() {
+    experience.reset();
     cupHistory.reset();
     turns = [];
     episode = null;
@@ -418,6 +422,7 @@ export function createMemory(cfg = {}) {
 
   return {
     now,
+    experience,
     cupHistory,
     pushTurn,
     observe,

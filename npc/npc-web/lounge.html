@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="npc-runtime" content="unified-v1">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>日光客厅 · 多角色体验</title>
 <link rel="stylesheet" href="/src/lounge/style.css">
@@ -43,14 +44,14 @@
       <div id="loading">正在载入客厅和 3 个角色…</div>
     </div>
     <div class="composer">
-      <div id="social-bar"><select id="proposal" aria-label="互动建议" title="提出邀请，她们可以拒绝"><option value="talk">对话</option><option value="near">走近</option><option value="give">递杯</option><option value="shake">握手</option><option value="five">击掌</option></select><button id="chat">让她们聊聊</button><button id="auto" aria-pressed="false">自主交流关</button><span id="solo" hidden>两位 NPC 在场时可自主交流</span><span id="signal"></span></div>
+      <div id="social-bar"><select id="proposal" aria-label="互动建议" title="提出邀请，她们可以拒绝"><option value="talk">对话</option><option value="near">走近</option><option value="give">递杯</option><option value="shake">握手</option><option value="five">击掌</option></select><button id="chat">让她们聊聊</button><button id="auto" aria-pressed="false">自主交流关</button><span id="solo" hidden>两位 NPC 在场时可自主交流</span><button id="interrupt" hidden title="Esc">停止回应</button><span id="signal"></span></div>
       <div class="quick">
         <button data-say="杯子在哪？">杯子在哪？</button><button data-say="打个招呼">打个招呼</button><button data-say="坐下">坐下</button><button data-say="站起来">站起来</button><button data-say="蹲下">蹲下</button>
         <button id="wave">我挥手</button>
       </div>
       <form>
         <select id="to" aria-label="对谁说"><option value="all">对大家说</option></select>
-        <input id="line" placeholder="输入一句话，或试试「小屿，坐下」" maxlength="180" autocomplete="off" aria-label="对白">
+        <input id="line" placeholder="试试「（点头）你好」或「小屿，坐下」" maxlength="180" autocomplete="off" aria-label="对白">
         <button id="send">发送</button>
       </form>
     </div>

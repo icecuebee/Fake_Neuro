@@ -8,6 +8,18 @@ export function playerClosing(body,root){
   return !!body.movingByKey && x*body.vel.x+z*body.vel.z>.06*Math.hypot(x,z);
 }
 
+// Both player-directed and peer-directed actions pass through this boundary.
+// The actor adapter owns its rig. The target is never driven implicitly.
+export async function runInteraction({actor,target,signal,canStart=()=>true,...turn}){
+  if(!actor||!target||actor===target)throw new Error('互动需要两个不同的在场角色');
+  const current=()=>!signal?.aborted&&turn.current();
+  if(!current())return {acted:false};
+  return runSequence({...turn,current,controller:{
+    execute:(body,text)=>current()&&canStart(actor,target)
+      ?turn.controller.execute(body,text,{actor,target,signal}):false
+  }});
+}
+
 // Never launch a physical action from a speech fragment. Timing belongs to the validated turn.
 export async function runSequence({execution,text,source,valid,body,controller,say,current}){
   const meta=execution&&typeof execution==='object'?execution:{};

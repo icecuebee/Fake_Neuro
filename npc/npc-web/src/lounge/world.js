@@ -71,13 +71,4 @@ export function createWorld(spec) {
   return {decor:spec.decor,actors,items,get,reserve,release,owner:id=>claims.get(id),switchItem,place,blocked};
 }
 
-// Knowledge belongs to the observer. Reports never grant direct sight.
-export function createNotebook(){
-  const facts=new Map();
-  return {
-    see(id,where){facts.set(id,{where,source:'self'});},
-    hear(id,where,source){facts.set(id,{where,source});},
-    recall(id){return facts.get(id);},
-    clear(){facts.clear();}
-  };
-}
+export {createNotebook} from '../brain/experience.js';

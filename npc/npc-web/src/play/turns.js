@@ -35,12 +35,15 @@
 export function createTurns() {
   let seq = 0;
   let current = 0;
+  let controller;
 
   return {
     /** 开一个新回合。返回它的号；此前所有在飞的回合就此过期 */
     open() {
       seq += 1;
       current = seq;
+      controller?.abort();
+      controller = new AbortController();
       return current;
     },
 
@@ -53,10 +56,13 @@ export function createTurns() {
     invalidate() {
       seq += 1;
       current = 0;
+      controller?.abort();
+      controller = null;
       return seq;
     },
 
     /** 当前有效回合号（0 = 没有在跑的回合） */
+    get signal() { return controller?.signal; },
     get current() {
       return current;
     },

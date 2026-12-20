@@ -1,10 +1,10 @@
 import { roomMotion } from './motion/room-motion.mjs';
 import { makeEmbrace } from './motion/npc-embrace.mjs';
-import { playerClosing, runSequence } from './motion/turn-order.mjs';
+import { runInteraction } from './motion/turn-order.mjs';
 import { createResident } from './interaction/resident.js';
 import { performanceLayer } from './motion/npc-performance.mjs';
 import { connectPose, live, liveEpoch } from './link/live.js';
-import { clearView, sampleVision } from './link/vision.js';
+import { clearView } from './link/vision.js';
 import * as BodyMath from 'three';
 import {compilePlayerGesture as compileAct} from './compile/playerGesture.js';
 import {sampleCompiled as sampleAct} from './compile/compile.js';
@@ -65,23 +65,17 @@ import { initiativePlan } from './brain/initiative.js';
 import { createIntentScene } from './interaction/intentScene.js';
 import { createPlayerMotion } from './play/playerMotion.js';
 import { PLAYER_ACTIONS } from './play/gestureInput.js';
-import { createReaction } from './play/reaction.js';
-import { createProximity } from './play/proximity.js';
-import { reactionPlan, describeReflex } from './brain/reflex.js';
-import { createRecallTrigger } from './play/recallTrigger.js';
-import { recallPlan } from './brain/recall.js';
+import { describeReflex } from './brain/reflex.js';
 import { createTTS } from './play/tts.js';
 import { createLipsync } from './play/lipsync.js';
 import { createFillerChain } from './play/filler.js';
 import { cutLine } from './brain/selfState.js';
 import { createInterrupt } from './play/interrupt.js';
 import { createTurns } from './play/turns.js';
-import { createArbiter } from './play/arbiter.js';
 import { createControlLatency } from './play/controlLatency.js';
 import { validatePlan } from './plan/validate.js';
 import { createBehaviorPlayer } from './interaction/behaviorPlayer.js';
 import { createLeadIn } from './play/leadIn.js';
-import { createDirector, silentResponse } from './play/director.js';
 import { createInteractionLab } from './play/interactionLab.js';
 import { bindRehearsal } from './play/rehearsal.js';
 import { compilePlan, describeCompiled } from './compile/compile.js';
@@ -145,12 +139,16 @@ async function main() {
 
   /* ── 控制层 ── */
   const occluder = createOccluder();
-  const { directorIK, rig, gate, attention, idle, player, memory, brain } = createResident({
+  const resident = createResident({
+    occupied: () => interactions.active || busy || tts.speaking,
     id: persona.id, vrm, scene: stage.scene, occluder, persona,
     mode: ui.settings.mode,
     llmConfig: { endpoint: ui.settings.endpoint, model: ui.settings.model, apiKey: ui.settings.apiKey },
     onStatus: (s) => ui.setBrainStatus(s),
   });
+
+  const {directorIK,rig,gate,attention,idle,player,memory,brain,observer,
+    arbiter,director,reaction,proximity,recallTrigger}=resident;
 
   ui.boot(
     '正在建立骨骼坐标系',
@@ -226,8 +224,6 @@ async function main() {
   let lastHit = null;
 
   // 手势和位置反应只驱动身体，不抢占对话。
-  const reaction = createReaction();
-  const proximity = createProximity();
   let reactionOn = true;
   /** 最近一次反射，面板和 __npc 读它 */
   let lastReaction = null;
@@ -239,7 +235,6 @@ async function main() {
    * 不会出现「prompt 里的她」和「画面里的她」记性不一样。
    * 时钟用 performance.now()/1000 —— 和管线 / gestureInput 同一个输入时钟。
    */
-  const recallTrigger = createRecallTrigger();
   let recallOn = false;
   /** 最近一次回想，面板和 __npc 读它 */
   let lastRecall = null;
@@ -340,7 +335,6 @@ async function main() {
    * 延迟指标只对 reflex 有意义（≤500 ms 才算"当场"），对话那 2 s 是模型
    * 决定的，不该混进同一个平均里（见 play/controlLatency.js）。
    */
-  const arbiter = createArbiter();
   const controlLatency = createControlLatency();
   /** S3：先于 brain 创建，注入进去（见上方 recallTrigger 处的说明） */
 
@@ -483,10 +477,6 @@ async function main() {
       u.source==='llm'?'AI 判断':'本地判断',u.meaning,u.reason && '本地复核 · '+u.reason,u.clarification && exchange?.chosen==='ask' && '本地按持有关系追问',
       exchange?.chosen==='refuse' || u.chosen==='stop'?'暂停互动':u.confirm?'需确认':'已确认方向'].filter(Boolean).join(' · ');
   }
-  const director = createDirector({
-    player, arbiter, availableExpressions: rig.availableExpressions,
-    occupied: () => interactions.active || busy || tts.speaking || (player.playing && player.state.source !== 'reflex'),
-  });
   // Alt 附加的手势归本轮对话使用，不再同时触发一次自动回应。
   const attachments = new Map();
   let attachedEpoch = null;
@@ -1009,7 +999,7 @@ async function main() {
         localCommands:true, requestBudgetMs:12000,
         bodyContext:embrace.context(canSeePlayer()) + ' 当前座椅：'+(furniture.seated?'自己已坐下':world.objects.some(o=>o.type==='chair')?'看见椅子':'视野内未确认，可转身寻找')+'。可在 utterance.body 单独给出 {who:"scene",target:"chair",action:"sit"}，action 可为 sit、walk、stand、find。姿态用 who=scene、target=posture，action 选 crouch 保持蹲下、half 半蹲、squat 蹲起或 stand 站起。',
         visibleExpression: vision?.face,
-        isCurrent: () => turns.isCurrent(myTurn),
+        isCurrent: () => turns.isCurrent(myTurn), signal:turns.signal,
         behavior: { invitation,waiting,scene:{...behaviorScene(),world,exchange:{holder:intentScene.holder,ready:cupControl.ready() && !room.seated,allowSpeech:playerAvatar.visible && presence?.seen!==false,issue:room.seated?'请先站起来接杯子。':navigation.issue()}}, liveObjects:()=>senseWorld(null,locateCup).objects, mood, last:previous && (previous.chosen + '/' + previous.stage) },
         gesture,
         presence,
@@ -1093,7 +1083,8 @@ async function main() {
           if(!tts.enabled||!tts.supported)onSound?.();
           await speakLine(words,prosody,false,null,null,onSound);
         };
-        const outcome=await runSequence({execution:result.execution??deferred?.execution,
+        const outcome=await runInteraction({actor:resident.id,target:'player_1',signal:turns.signal,
+          execution:result.execution??deferred?.execution,
           text:result.source==='mock'?'好。':plan.utterance?.text??'',source:result.source,valid:result.validation.ok&&!result.failure,
           body:result.body??deferred?.body,controller:embrace,say,current});
         if(!current())return;
@@ -1212,10 +1203,9 @@ async function main() {
 
   // 反射只驱动身体。用户开启主动回忆后，重逢时才允许额外开口。
   function playBuilt(built, decision, source, tag, sourceLabel) {
-    const v = validatePlan(built.plan, { availableExpressions: rig.availableExpressions });
-    if (!v.ok || !v.plan) return null;
-    const compiled = director.prepare(v.plan);
-    if (!director.start(compiled, source)) return null;
+    const started=resident.startResponse(built,source);
+    if(!started)return null;
+    const {validation:v,compiled}=started;
     if (!built.silent) {
       // 静默反应：不发声、不动气泡（`showSpeech('')` 会把正在显示的那句清掉）
       tts.speak(v.plan.utterance.text, v.plan.utterance.prosody ?? {});
@@ -1244,11 +1234,11 @@ async function main() {
   }
 
   function playReflexPlan(decision) {
-    return playBuilt(silentResponse(reactionPlan(decision, 0)), decision, 'reflex', '感知', '反射');
+    return playBuilt(resident.response(decision,'reflex'), decision, 'reflex', '感知', '反射');
   }
 
   function playRecallPlan(decision) {
-    return playBuilt(recallPlan(decision, 0), decision, 'recall', '回想', '回想');
+    return playBuilt(resident.response(decision,'recall'), decision, 'recall', '回想', '回想');
   }
 
   const initiativeToggle=document.getElementById('initiative-on');
@@ -1581,7 +1571,7 @@ async function main() {
     // 而纯模块测试全绿，因为测试里帧率是假的、足够高。
     // 门控结果用上一帧的（落后 ≤80 ms），对"认动作"这种秒级的事完全够。
     if (perception && !frozen) {
-      recognition = pipeline.observe({ candidates:OBSERVED_GESTURES, gateFrame: perception, entityId: 'player_1', now: inputT });
+      recognition = observer.recognize(pipeline,perception,inputT);
 
       // 认出来的结论要留住（理由见 lastHit 的注释）。
       //
@@ -1623,15 +1613,7 @@ async function main() {
        *   ③ recall   → 只在没人抢话时读 pendingRecall
        * 反过来会让回想抢在反射前面，两句台词叠在一起被 TTS 打断成叠音。
        */
-      memory.observe({
-        now: inputT,
-        seen: seenNow,
-        visibility: entry?.visibility ?? null,
-        heard: !!entry?.heard,
-        distance: entry?.distance ?? null,
-        recognition,
-        lastHit: lastHitAgo(),
-      });
+      observer.observe(entry,recognition,inputT,lastHitAgo());
 
       if(!busy && attachedEpoch==null)initiative.observeReaction(recognition);
       if(gesture?.active && waitEpoch!==gesture.epoch && recognition?.reason==='ok' &&
@@ -1696,13 +1678,7 @@ async function main() {
        * crossedSince），不是"终于能动了"那一刻 —— 排队时间也是延迟。
        */
       if (reactionOn && !reactionFired) {
-        const prox = proximity.update({allowClose:!furniture.phase&&!furniture.seated&&!embrace.phase && playerClosing(body,vrm.scene),
-          now: inputT,
-          seen: !!entry?.seen,
-          distance: entry?.distance ?? null,
-          occludedRatio: entry?.occludedRatio ?? 0,
-          armed: director.canReact('reflex'),
-        });
+        const prox = observer.distance(entry,inputT,body,vrm.scene,!furniture.phase&&!furniture.seated&&!embrace.phase);
         if (prox) {
           const played = playReflexPlan(prox);
           if (played) {
@@ -1738,32 +1714,20 @@ async function main() {
        * 注意 takeRecall 在 playRecallPlan **之前**调用：它是消费语义，
        * 播失败也不能留着下一帧再念一遍。
        */
-      const rec = recallTrigger.update({
-        now: inputT,
-        seen: seenNow,
-        recall: memory.pendingRecall,
-        enabled: recallOn && !reactionFired,
-      });
-      if (rec) {
-        /* 先问一句再消费：`takeRecall` 之后这条记忆就没了。
-         * 拿不到身体（对话/反射正在用）就不消费，留着下一次"重新看见"再说。 */
-        if (!director.canReact('recall')) {
-          console.log('[recall] 让位：身体正被占用，这次不消费记忆');
-        } else {
-          memory.takeRecall(inputT);
-          const played = playRecallPlan(rec);
-          if (played) {
-            lastRecall = {
-              ...rec,
-              label: played.label,
-              text: played.text,
-              acts: played.plan.timeline.map((e) => e.sem),
-              at: inputT,
-            };
-            ui.setBrainStatus(`${played.label} → ${played.text}`);
-            recentEvents.push(`${inputT.toFixed(1)}s  ◇ ${played.label} → ${played.text}`);
-            if (recentEvents.length > 8) recentEvents.splice(0, recentEvents.length - 8);
-          }
+      const rec=observer.recall(inputT,seenNow,recallOn&&!reactionFired);
+      if(rec){
+        const played = playRecallPlan(rec);
+        if (played) {
+          lastRecall = {
+            ...rec,
+            label: played.label,
+            text: played.text,
+            acts: played.plan.timeline.map((e) => e.sem),
+            at: inputT,
+          };
+          ui.setBrainStatus(`${played.label} → ${played.text}`);
+          recentEvents.push(`${inputT.toFixed(1)}s  ◇ ${played.label} → ${played.text}`);
+          if (recentEvents.length > 8) recentEvents.splice(0, recentEvents.length - 8);
         }
       }
     }
@@ -1946,14 +1910,8 @@ async function main() {
   // 连续跟踪仅采本次入镜的新近骨骼。旧模型或后台页面不提供视觉输入。
   function sampleLinkedVision() {
     const now = performance.now() / 1000;
-    return sampleVision({
-      entry:playerEntry(), rendered:playerAvatar.visible && fusionOn && !document.hidden,
-      recognize:() => pipeline.observeWindow({
-        since:now - 1.5, until:now, now, gateFrame:perception, entityId:'player_1',
-        candidates:OBSERVED_GESTURES, epochs:new Set([liveEpoch()]),
-      }),
-      expression:key => playerAvatar.vrm.expressionManager?.getValue(key),
-    });
+    return observer.vision({pipeline,frame:perception,avatar:playerAvatar,now,
+      epochs:new Set([liveEpoch()]),enabled:fusionOn});
   }
 
   if (linked) connectPlayer({

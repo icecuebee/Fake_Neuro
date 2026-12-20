@@ -1,31 +1,5 @@
-import {MIND_NAMES} from '../plan/mind.js';
+export {disposition,feeling,react,recover} from '../brain/experience.js';
 
-const clamp=x=>Math.max(0,Math.min(1,x));
-export function disposition(style){
-  return {state:style==='活泼'?'eager':'calm',energy:1,trust:style==='活泼'?.68:.56,
-    rest:0,boundary:false,last:'',reason:'刚到房间',observation:'',lastTopic:'',turns:0};
-}
-export function feeling(m){return MIND_NAMES[m.state]||'平静';}
-export function recover(m,dt){
-  m.energy=clamp(m.energy+dt*.012);
-  m.rest=Math.max(0,m.rest-dt);
-  if(!m.rest&&m.energy>.57&&['hesitant','tired','guarded'].includes(m.state)&&!m.boundary)m.state='calm';
-}
-export function react(m,event){
-  if(event==='stop'){
-    m.state='guarded';m.trust=clamp(m.trust-.16);m.rest=22;m.boundary=true;
-    m.reason='听到明确的停止请求';
-  }else if(event==='invite'){
-    m.state='eager';m.rest=0;m.boundary=false;m.trust=clamp(m.trust+.09);m.reason='听到友善邀请';
-  }else if(event==='blocked'){
-    m.state='hesitant';m.rest=8;m.reason='刚才的互动没有完成';
-  }else if(event==='success'){
-    m.state='excited';m.trust=clamp(m.trust+.085);m.energy=clamp(m.energy-.13);m.reason='刚完成了一次配合';
-  }else if(event==='speak'){
-    m.energy=clamp(m.energy-.105);m.turns++;
-    if(m.energy<.2){m.state='tired';m.rest=18;}
-  }
-}
 export const proposals={
   near:['我们靠近一点聊，好吗？','好，走近一点吧。'],
   give:['我把杯子递给你，好吗？','好，我来接。'],
