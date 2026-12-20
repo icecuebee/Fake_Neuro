@@ -31,17 +31,18 @@ export function createPlayerMotion({vrm, scene, npc, tintAmount}) {
       playerAvatar.frame({...transform,now,dt:dt ?? 0,gestureBones:{},gestureEpoch:epoch});
       if (takeSample()) {
         playerAvatar.root.updateMatrixWorld(true);
-        pipeline.push(playerAvatar.visible ? observation.read() : {},now,epoch,visible);
-        onMeasured?.(visible,epoch,now);
+        const measured=playerAvatar.visible ? observation.read() : {};
+        pipeline.push(measured,now,epoch,visible);
+        onMeasured?.(visible,epoch,now,measured);
       }
       lastEpoch = epoch;
       return {epoch,active:true};
     }
     const frame = playerGesture.advance(now,(bones,time,epoch)=>{
-      observePlayerFrame(playerAvatar,observation,pipeline,{
+      const measured=observePlayerFrame(playerAvatar,observation,pipeline,{
         ...transform,now:time,dt:0,gestureBones:bones,gestureEpoch:epoch,
       },visible);
-      onMeasured?.(visible,epoch,time);
+      onMeasured?.(visible,epoch,time,measured);
     });
     if (frame) lastEpoch = frame.epoch;
     if (dt !== undefined) {

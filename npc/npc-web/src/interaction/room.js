@@ -2,23 +2,19 @@ import {Group, Mesh, MeshStandardMaterial, CylinderGeometry, SphereGeometry,
   PointLight, Raycaster, Vector2, Vector3, MathUtils} from 'three';
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
-export function createRoom({stage,body,avatar,cups,busy,blocked,send,notice}) {
-  const chair=new Group(), lamp=new Group();
+function mesh(group,geo,mat,x,y,z){
+  const part=new Mesh(geo,mat);
+  part.position.set(x,y,z);
+  part.castShadow=part.receiveShadow=true;
+  group.add(part);
+  return part;
+}
+
+export function createChair(color=0x379789) {
+  const chair=new Group();
   const wood=new MeshStandardMaterial({color:0x955832,roughness:0.6});
-  const linen=new MeshStandardMaterial({color:0x379789,roughness:0.94});
-  const brass=new MeshStandardMaterial({color:0xb07e43,metalness:0.48,roughness:0.35});
-  const shade=new MeshStandardMaterial({color:0xffe0a6,emissive:0xffa347,emissiveIntensity:0,side:2});
-  function mesh(group,geo,mat,x,y,z){
-    const part=new Mesh(geo,mat);
-    part.position.set(x,y,z);
-    part.castShadow=part.receiveShadow=true;
-    group.add(part);
-    return part;
-  }
+  const linen=new MeshStandardMaterial({color,roughness:0.94});
   const box=(w,h,d,r)=>new RoundedBoxGeometry(w,h,d,3,r);
-  chair.position.set(1.04,0,1.10);
-  lamp.position.set(-1.24,0,0.23);
-  stage.scene.add(chair,lamp);
   for(const side of [-1,1]){
     for(const end of [-1,1]){
       const leg=mesh(chair,new CylinderGeometry(.027,.019,.41,12),wood,side*.213,.205,end*.19);
@@ -30,6 +26,13 @@ export function createRoom({stage,body,avatar,cups,busy,blocked,send,notice}) {
   mesh(chair,box(.53,.055,.49,.022),wood,0,.388,0);
   mesh(chair,box(.54,.095,.50,.044),linen,0,.447,0);
   mesh(chair,box(.54,.32,.086,.04),linen,0,.805,.21).rotation.x=.10;
+  return chair;
+}
+
+export function createLamp() {
+  const lamp=new Group();
+  const brass=new MeshStandardMaterial({color:0xb07e43,metalness:0.48,roughness:0.35});
+  const shade=new MeshStandardMaterial({color:0xffe0a6,emissive:0xffa347,emissiveIntensity:0,side:2});
   mesh(lamp,new CylinderGeometry(.15,.18,.053,40),brass,0,.027,0);
   mesh(lamp,new CylinderGeometry(.016,.019,1.34,16),brass,0,.69,0);
   mesh(lamp,new CylinderGeometry(.14,.235,.32,40,1,true),shade,0,1.42,0);
@@ -37,6 +40,18 @@ export function createRoom({stage,body,avatar,cups,busy,blocked,send,notice}) {
   const light=new PointLight(0xffbb78,0,3.8,2);
   light.position.set(0,1.28,0);
   lamp.add(light);
+  function illuminate(on){
+    light.intensity=on?2.6:0;
+    shade.emissiveIntensity=on?.95:0;
+  }
+  return {lamp,light,illuminate};
+}
+
+export function createRoom({stage,body,avatar,cups,busy,blocked,send,notice}) {
+  const chair=createChair(), {lamp,light,illuminate}=createLamp();
+  chair.position.set(1.04,0,1.10);
+  lamp.position.set(-1.24,0,0.23);
+  stage.scene.add(chair,lamp);
   const at={x:chair.position.x,z:chair.position.z-.36};
   const legs=avatar.rig.legs;
   let mode='idle', elapsed=0, route=[], pending=null;
@@ -48,8 +63,7 @@ export function createRoom({stage,body,avatar,cups,busy,blocked,send,notice}) {
   function action(kind){
     if(kind==='chair' && api.reserved){notice('NPC 正在使用椅子');return}
     if(kind==='lamp'){
-      light.intensity=light.intensity?0:2.6;
-      shade.emissiveIntensity=light.intensity ? .95 : 0;
+      illuminate(!light.intensity);
       notice(light.intensity?'落地灯已打开':'落地灯已关闭');
       return;
     }

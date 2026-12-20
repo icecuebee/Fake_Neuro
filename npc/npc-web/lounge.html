@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>日光客厅 · 多角色体验</title>
+<link rel="stylesheet" href="/src/lounge/style.css">
+</head>
+<body>
+<header>
+  <h1><svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 21h26M7 26h18M7 21a9 9 0 0 1 18 0M16 3v4M5 7l3 3m19-3-3 3M2 14l2 1m26-1-2 1"/></svg><span id="title">日光客厅</span></h1>
+  <select id="preset" aria-label="切换场景并重置互动" title="切换场景会重置本轮互动"><option value="lounge">日光客厅</option><option value="studio">夜间排练室</option></select><small id="state">载入中</small>
+  <button id="balloons" aria-pressed="true" title="显示或隐藏头顶漫画对白">气泡开</button>
+  <button id="reset">重新开始</button>
+</header>
+<main inert>
+  <section class="left">
+    <div class="viewport">
+      <canvas aria-label="可以拖动视角的三人客厅"></canvas>
+      <div id="speech" aria-hidden="true" hidden><b></b><p></p></div>
+      <div class="tools"><button id="view">俯视</button><button id="home">玩家归位</button></div>
+      <div class="hint">拖动旋转 · 滚轮缩放　 W / S 前后移动　 A / D 转身</div>
+      <div id="loading">正在载入客厅和 3 个角色…</div>
+    </div>
+    <div class="composer">
+      <div class="quick">
+        <button data-say="杯子在哪？">杯子在哪？</button><button data-say="打个招呼">打个招呼</button><button data-say="坐下">坐下</button><button data-say="站起来">站起来</button><button data-say="蹲下">蹲下</button>
+        <button id="wave">我挥手</button>
+      </div>
+      <form>
+        <select id="to" aria-label="对谁说"><option value="all">对大家说</option></select>
+        <input id="line" placeholder="输入一句话，或试试「小屿，坐下」" maxlength="180" autocomplete="off" aria-label="对白">
+        <button id="send">发送</button>
+      </form>
+    </div>
+  </section>
+  <aside>
+    <section><h2>角色视角</h2><div id="cards"></div></section>
+    <section class="settings"><h2>场景布置</h2>
+      <div class="row">杯子<button data-place="left">左桌</button><button data-place="right">右桌</button><button data-place="player_1">我手中</button></div>
+      <div class="row"><button id="screen"></button><button id="light"></button></div>
+    </section>
+    <section class="history"><h2>客厅动态</h2><div id="log" role="log"></div></section>
+  </aside>
+</main>
+<script type="module" src="/src/lounge/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "name":"夜间排练室",
+  "decor":"studio",
+  "actors":{
+    "lin":{"x":1.25,"seat":"east"},
+    "yu":{"x":-1.25,"seat":"west"}
+  },
+  "objects":{
+    "screen":{"enabled":false},
+    "cup":{"holder":"right"},
+    "left":{"x":-1.13,"z":0.64},
+    "right":{"x":1.13,"z":0.64},
+    "light":{"x":2.62},
+    "west":{"x":-1.36},
+    "east":{"x":1.36}
+  }
+}

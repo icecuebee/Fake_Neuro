@@ -1,0 +1,18 @@
+{
+  "name":"日光客厅",
+  "bounds":{"x":3.35,"z":2.68},
+  "actors":[
+    {"id":"player_1","name":"你","kind":"player","model":"/player-preview.vrm","x":0,"z":1.95,"yaw":3.14159},
+    {"id":"lin","name":"林曳","kind":"npc","model":"/npc-preview.vrm","x":-1.12,"z":-0.84,"seat":"west","color":"#af4d30","style":"直接","greeting":"你来了。要坐一会儿吗？"},
+    {"id":"yu","name":"小屿","kind":"npc","model":"/avatar.vrm","x":1.12,"z":-0.84,"seat":"east","color":"#16695e","style":"活泼","greeting":"嗨！我在这边，来聊聊吧。"}
+  ],
+  "objects":[
+    {"id":"west","type":"chair","name":"藤红椅","x":-1.65,"z":-1.92,"yaw":3.14159,"color":"#ca6741","size":[0.53,0.5],"actions":["sit"]},
+    {"id":"east","type":"chair","name":"松绿椅","x":1.65,"z":-1.92,"yaw":3.14159,"color":"#3f8776","size":[0.53,0.5],"actions":["sit"]},
+    {"id":"left","type":"table","name":"左桌","x":-0.84,"z":0.82,"height":0.75,"size":[0.85,0.68],"actions":["support"]},
+    {"id":"right","type":"table","name":"右桌","x":0.84,"z":0.82,"height":0.75,"size":[0.85,0.68],"actions":["support"]},
+    {"id":"screen","type":"partition","name":"屏风","x":0,"z":0.06,"size":[0.08,1.18],"height":1.62,"opaque":true,"actions":["toggle"]},
+    {"id":"light","type":"lamp","name":"落地灯","x":-2.65,"z":-1.72,"size":[0.34,0.34],"actions":["toggle"]},
+    {"id":"cup","type":"cup","name":"杯子","x":0,"z":0,"holder":"left","actions":["move"]}
+  ]
+}

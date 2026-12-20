@@ -2,6 +2,24 @@
 
 [网页项目](npc-web/README.md) · [测试与进度](../docs/NPC进度.md) · [公共事件协议](../shared/API.md)
 
+## 多角色体验
+
+双击 [start-lounge.cmd](start-lounge.cmd)，等浏览器载入三个人物。保留启动窗口，按 Ctrl+C 退出服务。使用 Python 3.10+、项目已有的 Node.js 24、npm 和支持 WebGL 的浏览器。首次安装依赖需要网络，后续使用本机资源。仅监听 [127.0.0.1 的 5186 端口](http://127.0.0.1:5186/lounge.html)，可与下方联调模式共存。也可在 npc/npc-web 执行 `npm run lounge` 后手动打开链接。
+
+1. 在日光客厅对大家问“杯子在哪？”。林曳能看到左桌，小屿被屏风挡住。只问小屿第二次，听她转述。收起屏风后再问一次。
+2. 点“我挥手”，观察两人回挥。W/S 前进后退，A/D 转身。拖动画面换视角。点“玩家归位”只重置玩家位置与朝向。
+3. 输入“小屿，蹲下”，再对大家说“站起来”“坐下”。名字优先于下拉框。顶栏可以切到夜间排练室，座位与杯子布局会改变。换场景或重新开始会清空这一轮记录。
+4. 顶栏“气泡开 / 气泡关”控制三人的漫画对白。开关保存在当前浏览器。发言人头部移出画面时隐藏气泡，长句最多显示四行，完整对白始终保留在右侧的本轮记录中。提示和动作不显示为台词。
+5. 两个 NPC 分别加载独立的 VRM。全新仓库可能使用同一外观，头顶有姓名区分。已有本机 public/avatar.vrm 会保留。无需上传个人模型。
+
+本入口使用本地模拟对白和文字记录，不开相机或麦克风。场景布置按钮直接调整杯子位置。需要真人输入、语音、物理递杯、拥抱或配置大模型时使用原入口。
+
+### 场景与测试
+
+- [lounge.json](npc-web/src/lounge/lounge.json) 定义边界、人物、座位、物件尺寸与操作。位置单位米，Y 向上，水平位置用 x、z。家具 yaw 用弧度，碰撞包围框按世界轴填写。[studio.json](npc-web/src/lounge/studio.json) 按编号复用并覆盖布局。灯光、屏风、角色与桌面均共用同一套状态管理。美术装饰单独绘制，需要参与遮挡或碰撞的物件应在清单登记。
+- [world.js](npc-web/src/lounge/world.js) 负责归属和占用，[stage.js](npc-web/src/lounge/stage.js) 负责绘制，[session.js](npc-web/src/lounge/session.js) 将各角色感知接入对话及动作。当前互动脚本约定 player_1、cup、left、right、screen、light 和每人指定座椅。通用物件注册支持本地 GLB 静态模型，交互能力需单独定义。
+- 在 npc/npc-web 安装依赖后运行 `npm run lounge:check`、`npm run lounge:e2e`、`npm run regress -- --strict`。浏览器测试需要 Playwright Chromium，缺少时执行 `npx playwright install chromium`。Windows 可设置 NPC_TEST_GPU=1 使用本机图形加速。仓库根目录运行 `python -B npc/start-lounge.py --check` 可检查启动，无需打开浏览器。
+
 ## 正式同窗联调
 
 [双方项目进度总览](项目进度总览.md) · [NPC 本次验收](../docs/NPC进度.md)

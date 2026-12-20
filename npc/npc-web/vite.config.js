@@ -17,6 +17,7 @@ export default defineConfig(({ mode }) => ({
   },
   build: {
     target: 'es2022',
+    rollupOptions: { input: { main: 'index.html', lounge: 'lounge.html' } },
     // VRM 模型 17MB，不要内联
     assetsInlineLimit: 0,
   },

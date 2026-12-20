@@ -1,7 +1,7 @@
 import { roomMotion } from './motion/room-motion.mjs';
 import { makeEmbrace } from './motion/npc-embrace.mjs';
 import { playerClosing, runSequence } from './motion/turn-order.mjs';
-import { makeDirector } from './motion/body-director.mjs';
+import { createResident } from './interaction/resident.js';
 import { performanceLayer } from './motion/npc-performance.mjs';
 import { connectPose, live, liveEpoch } from './link/live.js';
 import { clearView, sampleVision } from './link/vision.js';
@@ -48,10 +48,7 @@ import { FEW_SHOT } from './brain/prompt.js';
 import { createStage, createPartition } from './stage.js';
 import { createUI, localProfile } from './ui.js';
 import { loadVRM, readMeta, inspect } from './avatar/load.js';
-import { createRig } from './play/rig.js';
 import {createConversationMotion} from './play/conversationMotion.js';
-import { createIdle } from './play/idle.js';
-import { createPlayer } from './play/player.js';
 import { connectPlayer } from './link/panel.js';
 import { createRoleplayPlayer, parseRoleplay } from './play/roleplay.js';
 import { assessHand, resolveHand } from './brain/handIntent.js';
@@ -67,14 +64,12 @@ import { createInitiative } from './interaction/initiative.js';
 import { initiativePlan } from './brain/initiative.js';
 import { createIntentScene } from './interaction/intentScene.js';
 import { createPlayerMotion } from './play/playerMotion.js';
-import { createAttention } from './play/attention.js';
 import { PLAYER_ACTIONS } from './play/gestureInput.js';
 import { createReaction } from './play/reaction.js';
 import { createProximity } from './play/proximity.js';
 import { reactionPlan, describeReflex } from './brain/reflex.js';
 import { createRecallTrigger } from './play/recallTrigger.js';
 import { recallPlan } from './brain/recall.js';
-import { createMemory } from './brain/memory.js';
 import { createTTS } from './play/tts.js';
 import { createLipsync } from './play/lipsync.js';
 import { createFillerChain } from './play/filler.js';
@@ -83,7 +78,6 @@ import { createInterrupt } from './play/interrupt.js';
 import { createTurns } from './play/turns.js';
 import { createArbiter } from './play/arbiter.js';
 import { createControlLatency } from './play/controlLatency.js';
-import { createBrain } from './brain/index.js';
 import { validatePlan } from './plan/validate.js';
 import { createBehaviorPlayer } from './interaction/behaviorPlayer.js';
 import { createLeadIn } from './play/leadIn.js';
@@ -94,7 +88,6 @@ import { compilePlan, describeCompiled } from './compile/compile.js';
 import { extStatus as visemeExtStatus } from './compile/visemeExt.js';
 import { createRecorder } from './log/recorder.js';
 
-import { createGate } from './perceive/gate.js';
 import { PERCEPTION, GATE_PERIOD } from './perceive/config.js';
 import { presenceOf, describePresence } from './perceive/presence.js';
 import { createMinimap } from './perceive/minimap.js';
@@ -151,8 +144,13 @@ async function main() {
   const align = vrm.scene.userData.__align ?? { rotatedDeg: 0, source: '?', before: [] };
 
   /* ── 控制层 ── */
-  const directorIK = vrm.bodyDirector = makeDirector(BodyMath,vrm);
-  const rig = createRig(vrm, { scene: stage.scene, reach: true });
+  const occluder = createOccluder();
+  const { directorIK, rig, gate, attention, idle, player, memory, brain } = createResident({
+    id: persona.id, vrm, scene: stage.scene, occluder, persona,
+    mode: ui.settings.mode,
+    llmConfig: { endpoint: ui.settings.endpoint, model: ui.settings.model, apiKey: ui.settings.apiKey },
+    onStatus: (s) => ui.setBrainStatus(s),
+  });
 
   ui.boot(
     '正在建立骨骼坐标系',
@@ -169,7 +167,6 @@ async function main() {
   const motion = createPlayerMotion({vrm:playerVrm, scene:stage.scene, npc:rig, tintAmount:joint ? 0 : undefined});
   const { body, playerAvatar, playerGesture, observation, pipeline } = motion;
   // 可遮挡的实体：只有环境，**绝不放两具 vrm.scene**（自己挡自己 = 永远看不见）
-  const occluder = createOccluder();
   // 视野：顶视小地图（和 gate 读同一份 PERCEPTION，画的和判的不会走偏）
   const minimap = createMinimap(ui.el.minimap, PERCEPTION);
   // 同一组角度的地贴版本：±90 能看见、±30 能看清，直接铺在她脚下
@@ -177,7 +174,6 @@ async function main() {
   // 遮挡演示用的隔断，默认隐藏
   const partition = createPartition(stage.scene);
 
-  const gate = createGate({ ...PERCEPTION, occluder: (from, to) => occluder.query(from, to) });
 
   /**
    * 注意的意愿（S1c）：把 12.5 Hz 的「看见/看不见」抹成每帧连续的 0..1。
@@ -186,7 +182,6 @@ async function main() {
    * 你绕到背后她照样偏 45°。**这个反证比正向演示更能说服人** ——
    * 开与关的差别就是"有感知"和"只有几何"的差别。
    */
-  const attention = createAttention();
   let attentionGateOn = true;
 
   document.getElementById('gesture-keys').textContent = PLAYER_ACTIONS.map(a => a.key + ' ' + a.label).join(' · ');
@@ -323,7 +318,6 @@ async function main() {
   applyViz({ fov: false, fovGround: false, human: true, proxy: false, wall: false });
 
   /* ── 其余组件 ── */
-  const idle = createIdle();
   const beats=createConversationMotion(); const acting=performanceLayer(compileAct,sampleAct);
   /**
    * idle 开关（呼吸 / 眨眼 / 视线微跳）。
@@ -335,7 +329,6 @@ async function main() {
    */
   let idleOn = true;
   const ZERO_SACCADE = new THREE.Vector3();
-  const player = createPlayer(rig);
   const recorder = createRecorder();
 
   /* ── 身体仲裁 + 控制延迟 ──
@@ -350,7 +343,6 @@ async function main() {
   const arbiter = createArbiter();
   const controlLatency = createControlLatency();
   /** S3：先于 brain 创建，注入进去（见上方 recallTrigger 处的说明） */
-  const memory = createMemory({ clock: () => performance.now() / 1000 });
 
   const tts = neuralVoice(createTTS({ enabled: ui.settings.tts !== false }), linked && !demo && parent !== window); acting.bind(tts);
   /* 口型跟随：由 TTS 的逐词边界驱动（见 play/lipsync.js）。
@@ -360,19 +352,6 @@ async function main() {
   // P4：Chrome 第一次 speak 才加载语音引擎，先无声叫醒它（见 play/tts.js 的 warmup）
   if(linked)window.addEventListener('pointerdown',()=>tts.warmup(),{once:true});
   else setTimeout(() => tts.warmup(), 700);
-
-  const brain = createBrain({
-    persona,
-    memory,
-    mode: ui.settings.mode,
-    llmConfig: {
-      endpoint: ui.settings.endpoint,
-      model: ui.settings.model,
-      apiKey: ui.settings.apiKey,
-    },
-    availableExpressions: rig.availableExpressions,
-    onStatus: (s) => ui.setBrainStatus(s),
-  });
 
   ui.setAvatarInfo({
     名字: meta.name,
