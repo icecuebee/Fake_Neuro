@@ -164,7 +164,22 @@ export async function buildStage(canvas,world){
     if(!Object.hasOwn(factories,item.type))throw Error('缺少物件类型 '+item.type);
     attach(item,await factories[item.type](item));
   }
-  const gripsBySide=grips(cupSpec,'player',true);
+  const gripsBySide=grips(cupSpec,'player',true),bodyGrip=grips(cupSpec,'npc',true);
+  let faded=false;
+  function showHands(on){
+    if(faded===on)return;
+    faded=on;
+    // The meshes remain registered with the NPC raycaster even when faded.
+    for(const item of world.items.values())if(item.type==='partition'){
+      nodes.get(item.id).traverse(o=>{
+        if(!o.isMesh)return;
+        o.material.transparent=on;
+        o.material.opacity=on?.075:1;
+        o.material.depthWrite=!on;
+        o.material.needsUpdate=true;
+      });
+    }
+  }
   function sync(rig){
     for(const item of world.items.values()){
       const node=nodes.get(item.id);
@@ -180,11 +195,11 @@ export async function buildStage(canvas,world){
         node.quaternion.identity();
       }else{
         const palm=rig(item.holder)?.readPalm('right');
-        if(palm)cupPose(node,palm,gripsBySide[0]);
+        if(palm)cupPose(node,palm,item.gripRole==='npc'?bodyGrip[0]:gripsBySide[0]);
       }
     }
     scene.updateMatrixWorld();
   }
   function render(){controls.update();renderer.render(scene,camera);}
-  return {scene,camera,view,controls,occluder,nodes,sync,render};
+  return {scene,camera,view,controls,occluder,nodes,sync,showHands,render};
 }

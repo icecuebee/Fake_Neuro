@@ -70,7 +70,9 @@ h2{font-size:16px;margin-bottom:12px;letter-spacing:.06em}
 #media button{padding:7px 10px}
 #media [hidden]{display:none}
 #social-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:9px}
-#social-bar button{padding:5px 10px}
+#social-bar button,#proposal{padding:5px 9px}
+.card div{gap:5px;flex-wrap:wrap}
+#proposal{max-width:90px}
 #social-bar span{font-size:13px;color:#50675f}
 #social-bar a{font-size:13px;color:#17645b}
 #player-link{font-size:12px;color:#58706a;margin-bottom:8px}

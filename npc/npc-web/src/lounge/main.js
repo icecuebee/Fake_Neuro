@@ -70,7 +70,7 @@ async function start(){
   };
   $('form').onsubmit=e=>{
     e.preventDefault();
-    if(!run.snapshot().busy){
+    if(!run.snapshot().busy||run.social()){
       say($('#line').value.trim());
       $('#line').value='';
       $('#line').blur();
@@ -89,7 +89,10 @@ async function start(){
   function show(state){
     for(const a of state.actors){
       const card=cards.get(a.id);
-      card.querySelector('b').textContent=a.status||(a.speaking?'说话中':a.seated?'坐着':a.crouched?'蹲着':'站立');
+      const trait=world.actors.get(a.id).style;
+      card.querySelector('em').textContent=trait+' · '+a.mood+' · 精力 '+a.energy+'%';
+      card.title='精力 '+a.energy+'% · '+a.reason;
+      card.querySelector('b').textContent=a.status||(a.speaking?'说话中':a.seated?'坐着':a.crouched?'蹲着':state.holder===a.id?'持杯':'站立');
       const [sight,cup]=card.querySelectorAll('p');
       const seen=[...(a.seen?['你']:[]),...a.peers];
       sight.textContent=seen.length?'看见了'+seen.join('、'):'暂时没看见人';
@@ -97,13 +100,15 @@ async function start(){
       cup.textContent=!f?'杯子 · 位置未知':'杯子 · '+(a.sees?'亲眼看到':f.source==='self'?'上次看到':'听'+f.source+'说')+'在'+f.where;
     }
     for(const btn of all('[data-place]'))btn.setAttribute('aria-pressed',btn.dataset.place===state.holder);
-    for(const btn of all('[data-say],#send,#wave'))btn.disabled=state.busy;
+    for(const btn of all('[data-say],#send,#wave'))btn.disabled=state.busy&&!state.social;
+    $('#proposal').disabled=state.busy;
     $('#screen').textContent=state.screen?'收起屏风':'展开屏风';
     $('#light').textContent=state.light?'关闭落地灯':'打开落地灯';
     $('#state').textContent=(state.mode==='llm'?'API':'本地模拟')+(state.busy?' · 互动中':' · 3 人');
     $('#signal').textContent=(state.live?'真人跟踪':joint?'等待动捕 · 可打字':'键盘模式')+(state.voice?' · 朗读中':'');
     $('#chat').disabled=state.busy&&!state.social;
-    $('#wave').disabled=state.busy||state.live;
+    $('#chat').textContent=state.social?'结束交谈':$('#proposal').value==='talk'?'让她们聊聊':'发出邀请';
+    $('#wave').disabled=state.busy&&!state.social||state.live;
   }
   const bubble=$('#speech'),toggle=$('#balloons'),viewport=$('.viewport');
   const pref='lounge.showSpeech';
@@ -164,7 +169,7 @@ async function start(){
   $('main').inert=false;
   $('#loading').hidden=true;
   if(alternate)log(null,'这里换了座位。展开屏风，移动杯子，再向两人提问。');
-  else log(null,'试试问大家“杯子在哪？”，然后收起屏风，看看谁改变了答案。');
+  else log(null,'试试“杯子在哪？”或打开自主交流。你可以随时打字插话，说“停下”或“继续”。');
   frame(last);
 }
 function fail(err){

@@ -14,6 +14,8 @@
     "lounge:check": "node --test scripts/lounge.test.mjs",
     "lounge:e2e": "node scripts/prepare-avatar.mjs && node scripts/lounge-e2e.mjs",
     "social:e2e": "node scripts/social-e2e.mjs",
+    "peer:check": "node --test scripts/disposition.test.mjs",
+    "peer:e2e": "node scripts/prepare-avatar.mjs && node scripts/peer-e2e.mjs",
     "demo": "node scripts/prepare-avatar.mjs && vite --mode npc-demo --open",
     "link": "node scripts/prepare-avatar.mjs && vite --mode npc-link --open",
     "joint": "node scripts/prepare-avatar.mjs && node scripts/joint-server.mjs",
