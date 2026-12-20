@@ -1,4 +1,5 @@
 import { Canvas } from "@react-three/fiber";
+import { useGLTF } from "@react-three/drei";
 import { Suspense, useEffect, useState } from "react";
 import { Leva } from "leva";
 import { Experience } from "../src/components/experience";
@@ -7,6 +8,8 @@ import { supportsWebGL2 } from "../src/lib/safe-mode";
 import type {VRM, VRMHumanBoneName} from "@pixiv/three-vrm";
 import {isPersonVisible} from "../src/lib/motion-bus";
 
+// Use the decoder bundled with this preview even when the CDN is unreachable.
+useGLTF.setDecoderPath("/draco/");
 const origin="http://127.0.0.1:5178";
 export default function Stage(){
   const [label,setLabel]=useState("连接 NPC…");

@@ -27,11 +27,14 @@ def recognizer():
 @lru_cache(maxsize=1)
 def synth():
     d=root/"kokoro-multi-lang-v1_1"
+    # kaldifst on Windows cannot open a Chinese absolute path. The worker
+    # runs inside the same repository, so use a relative path for FST files.
+    fst_dir=Path(os.path.relpath(d)) if os.name=="nt" and d.drive==Path.cwd().drive else d
     k=sherpa.OfflineTtsKokoroModelConfig(model=str(d/"model.onnx"),voices=str(d/"voices.bin"),
         tokens=str(d/"tokens.txt"),
         lexicon=str(d/"lexicon-us-en.txt")+","+str(d/"lexicon-zh.txt"))
     cfg=sherpa.OfflineTtsConfig(model=sherpa.OfflineTtsModelConfig(kokoro=k,num_threads=3),
-        rule_fsts=",".join(str(d/f) for f in ("phone-zh.fst","date-zh.fst","number-zh.fst")))
+        rule_fsts=",".join(str(fst_dir/f) for f in ("phone-zh.fst","date-zh.fst","number-zh.fst")))
     if not cfg.validate():raise ValueError("Kokoro configuration")
     return sherpa.OfflineTts(cfg)
 

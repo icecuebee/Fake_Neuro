@@ -4,6 +4,8 @@ from contextlib import nullcontext
 import os, runpy, subprocess, sys, threading, webbrowser, time, socket
 
 voice_only = "--voice-only" in sys.argv
+webcam = "--webcam" in sys.argv
+use_depth = not (voice_only or webcam)
 root = Path(__file__).resolve().parents[1]
 kit = root / "NPC-Link-v1"
 app = root / "avatar-mocap"
@@ -23,14 +25,19 @@ def open_preview(web, joint):
     else:
         print("预览服务没有响应，请检查 4180 端口。",flush=True)
         return
-    url = "http://127.0.0.1:4180/?cam=realsense" + ("&joint=1" if joint else "") + ("&voiceOnly=1" if voice_only else "")
+    query = "cam=default&safe=1" if webcam else "cam=realsense"
+    url = "http://127.0.0.1:4180/?" + query + ("&joint=1" if joint else "") + ("&voiceOnly=1" if voice_only else "")
     print("预览窗口",url,flush=True)
     for folder, exe in [("ProgramFiles", "Google/Chrome/Application/chrome.exe"),
                         ("ProgramFiles(x86)", "Microsoft/Edge/Application/msedge.exe")]:
         browser = Path(os.environ.get(folder, "")) / exe
         if browser.is_file():
             try:
-                subprocess.Popen([str(browser), "--new-window", url])
+                options = []
+                if webcam and os.name == "nt" and "LOCALAPPDATA" in os.environ:
+                    profile = Path(os.environ["LOCALAPPDATA"]) / "Fake_Neuro" / "JointBrowser"
+                    options = ["--user-data-dir=" + str(profile), "--no-first-run", "--no-default-browser-check"]
+                subprocess.Popen([str(browser), *options, "--new-window", url])
                 return
             except OSError:
                 continue
@@ -39,7 +46,7 @@ def open_preview(web, joint):
 
 def main():
     os.chdir(root)
-    if "--joint" in sys.argv and not voice_only:
+    if "--joint" in sys.argv and use_depth:
         from urllib.request import urlopen
         try:
             with urlopen("http://127.0.0.1:4180/npc/v1/health",timeout=1) as check, urlopen("http://127.0.0.1:8091/health",timeout=1) as res:
@@ -54,24 +61,29 @@ def main():
                         return 0
         except OSError:
             pass
-    for port in ((4180,) if voice_only else (4180, 8091)):
+    for port in ((4180, 8091) if use_depth else (4180,)):
         with socket.socket() as sock:
             if sock.connect_ex(("127.0.0.1", port)) == 0:
                 print(f"端口 {port} 已被占用，请先关闭旧的联调或相机服务。")
                 return 1
-    if not (app / "dist-preview/index.html").exists():
+    if webcam or not (app / "dist-preview/index.html").exists():
+        # A cached dev-player preview may still gate the joint scene on RealSense.
+        subprocess.run(["node", "tools/prepare-camera.mjs"], cwd=app, check=True)
         env = dict(os.environ, TEMP=str(root / ".tmp"), TMP=str(root / ".tmp"))
         subprocess.run(["node", "handoff/build.mjs", "--preview"], cwd=app, env=env, check=True)
     os.environ["RS_NO_EXPORT"] = "1"
     joint = "--joint" in sys.argv
     test = "--test" in sys.argv
+    # --rs selects the full preview and local voice service in the kit.
+    # --external-rs leaves the actual depth device under this launcher's control.
     with subprocess.Popen([str(kit / "runtime/python.exe"), "-B", "-X", "utf8",
                            "avatar-mocap/handoff/server.py", "--rs", "--external-rs", "--test"], cwd=kit) as web:
         try:
             if not test:
                 threading.Thread(target=open_preview, args=(web,joint), daemon=True).start()
-            if voice_only:
-                print("仅语音联调，未启动相机。Ctrl+C 退出。", flush=True)
+            if not use_depth:
+                print("普通摄像头联调 · 由网页控制相机。Ctrl+C 退出。" if webcam else
+                      "仅语音联调，未启动相机。Ctrl+C 退出。", flush=True)
                 return web.wait()
             sys.argv = [str(root / "depth-tool/rs_service.py"), "8091", str(root / ".tmp")]
             runpy.run_path(sys.argv[0], run_name="__main__")

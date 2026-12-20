@@ -9,9 +9,12 @@ import {submitInput} from "../src/hooks/use-motion-sampler";
 
 import {restorePersonal} from "../src/lib/personal";
 import {AutoSend} from "./auto-send";
-const full=import.meta.env.FULL_PREVIEW && camera==="realsense";
-const joint=full && new URLSearchParams(location.search).has("joint");
-const voiceOnly=joint && new URLSearchParams(location.search).has("voiceOnly");
+const query=new URLSearchParams(location.search);
+// Keep the portable camera page lightweight. Only a joint preview needs a webcam VRM.
+const full=import.meta.env.FULL_PREVIEW &&
+  (camera==="realsense" || (camera==="default" && query.get("joint")==="1"));
+const joint=full && query.has("joint");
+const voiceOnly=joint && query.has("voiceOnly");
 if(joint) document.body.classList.add("joint");
 const Stage=import.meta.env.FULL_PREVIEW ? lazy(()=>import("./stage")) : null;
 function App(){

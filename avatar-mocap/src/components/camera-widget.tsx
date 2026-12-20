@@ -20,7 +20,8 @@ import { resetFaceBaseline, updateFaceMetrics } from "@/lib/face-metrics";
 import { setAlignedDepth, getDepthFrame, getDepthSource, isDepthActive, sampleDepth, sampleDepthOfPoints, shouldFlipDepth, temporalMedian } from "@/lib/depth-client";
 
 export const CameraWidget: React.FC<{fullPreview?:boolean}> = ({fullPreview=false}) => {
-  const [start, setStart] = useState<boolean>(fullPreview);
+  const webcam = fullPreview && camera === "default";
+  const [start, setStart] = useState<boolean>(fullPreview && !webcam);
   const [cameraName, setCameraName] = useState<string>("");
 
   // 预览默认镜像（像照镜子）。万一你的摄像头驱动已经镜像过一次，加 ?unmirror=1 关掉
@@ -290,7 +291,7 @@ export const CameraWidget: React.FC<{fullPreview?:boolean}> = ({fullPreview=fals
 
     (async () => {
       try {
-        console.log("[摄像头] 当前深度源 =", getDepthSource());
+        if (depthMode) console.log("[摄像头] 当前深度源 =", getDepthSource());
 
         if (paired) {
           const canvas=rsCanvas.current;
@@ -369,16 +370,20 @@ export const CameraWidget: React.FC<{fullPreview?:boolean}> = ({fullPreview=fals
 
         // 普通摄像头模式（Astra / 笔记本）
         console.log("[摄像头] 走系统摄像头分支");
-        const probe = await navigator.mediaDevices.getUserMedia({ video: true });
-        probe.getTracks().forEach((t) => t.stop());
-
-        const devices = (await navigator.mediaDevices.enumerateDevices()).filter(
-          (d) => d.kind === "videoinput",
-        );
-        if (cancelled) return;
-        const hp = devices.find(d => /hp.*wide.*cam/i.test(d.label) && !/infrared|\bir\b/i.test(d.label));
-        const astra = devices.find((d) => /astra/i.test(d.label));
-        const chosen = depthMode ? astra : camera === "default" ? null : hp;
+        // The default webcam needs only one stream. Probing first would release
+        // and immediately reopen the same hardware on every start.
+        let chosen: MediaDeviceInfo | undefined;
+        if (camera !== "default") {
+          const probe = await navigator.mediaDevices.getUserMedia({ video: true });
+          probe.getTracks().forEach((t) => t.stop());
+          if (cancelled) return;
+          const devices = (await navigator.mediaDevices.enumerateDevices()).filter(
+            (d) => d.kind === "videoinput",
+          );
+          if (cancelled) return;
+          chosen = devices.find(d => depthMode ? /astra/i.test(d.label)
+            : /hp.*wide.*cam/i.test(d.label) && !/infrared|\bir\b/i.test(d.label));
+        }
 
         stream = await navigator.mediaDevices.getUserMedia({
           video: chosen
@@ -390,12 +395,24 @@ export const CameraWidget: React.FC<{fullPreview?:boolean}> = ({fullPreview=fals
           return;
         }
         const actual = stream.getVideoTracks()[0]?.label || "系统默认摄像头";
-        setCameraName((camera === "hp" && !hp ? "未找到 HP Wide，使用 " : "") + actual);
+        setCameraName((camera === "hp" && !chosen ? "未找到 HP Wide，使用 " : "") + actual);
         video.srcObject = stream;
-        await video.play().catch(() => {});
+        if (webcam) {
+          stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+            if (cancelled) return;
+            setCameraName("摄像头已断开，请检查设备后重试");
+            setStart(false);
+          }, { once: true });
+          await video.play();
+        } else await video.play().catch(() => {});
       } catch (err) {
+        if (cancelled) return;
         console.warn("[摄像头] 打开失败：", err);
-        setCameraName("打开失败");
+        setCameraName(!webcam ? "打开失败" :
+          err instanceof DOMException && err.name === "NotAllowedError"
+            ? "未获相机权限，请在地址栏允许摄像头后重试"
+            : "相机不可用，请检查设备是否被其他程序占用");
+        if (webcam) setStart(false);
         return;
       }
 
@@ -409,7 +426,7 @@ export const CameraWidget: React.FC<{fullPreview?:boolean}> = ({fullPreview=fals
         } catch {
           /* 某一帧失败不致命 */
         }
-        raf = requestAnimationFrame(() => void loop());
+        if (!cancelled) raf = requestAnimationFrame(() => void loop());
       };
       raf = requestAnimationFrame(() => void loop());
     })();
@@ -440,9 +457,16 @@ export const CameraWidget: React.FC<{fullPreview?:boolean}> = ({fullPreview=fals
 
   return (
     <>
+      {webcam && !start && (
+        <div data-camera-preview="" className="fixed aspect-[4/3] rounded-2xl bg-slate-800 text-center flex flex-col items-center justify-center gap-3 p-3">
+          <span className="text-xs text-slate-200" role="status">{cameraName || "普通摄像头 · 无深度数据"}</span>
+          <button type="button" className="cursor-pointer rounded-lg bg-teal-700 px-4 py-2 text-sm text-white"
+            onClick={() => { setCameraName(""); setStart(true); }}>开启普通摄像头</button>
+        </div>
+      )}
       <button
         title={start ? "关闭摄像头" : "打开摄像头"}
-        onClick={() => setStart((prev) => !prev)}
+        onClick={() => { if (webcam) setCameraName(""); setStart((prev) => !prev); }}
         className={`fixed right-6 bottom-6 cursor-pointer ${
           start ? "bg-red-500 hover:bg-red-700" : "bg-indigo-400 hover:bg-indigo-700"
         } z-20 flex items-center justify-center rounded-full p-4 text-white drop-shadow-sm transition-colors duration-200`}

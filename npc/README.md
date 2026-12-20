@@ -8,7 +8,19 @@
 
 Windows 推荐 64 位 Python 3.12、Node.js 24 和 npm。先关闭旧联调服务，确保本机 4180 和 5178 空闲。首次安装依赖需要网络。基础文字和动作测试无需相机、麦克风或模型密钥。
 
-**两个分支尚未合并时**，保留完整的 dev-npc 和 dev-player 各一份。已有玩家工作树可直接把该文件夹拖到 [start-joint.cmd](start-joint.cmd) 上。如果尚未检出，在 dev-npc 仓库根目录用以下命令创建独立目录。路径已存在时使用现有玩家目录或另选空路径。
+**当前 dev-npc 已合入玩家端 2e86c8e**，可从同一份仓库启动。以下模式选一个，切换时先在启动窗口按 Ctrl+C 退出。运行期间不要启动第二个联调页。
+
+| 设备 | 在仓库根目录启动 | 效果 |
+| --- | --- | --- |
+| 笔记本或 USB 普通摄像头 | 双击 [npc/start-webcam.cmd](start-webcam.cmd) 或执行 `python -B -X utf8 npc/start-joint.py --webcam` | 浏览器选择默认摄像头，手动开启，无需 8091 |
+| RealSense | `python -B -X utf8 npc/start-joint.py --camera` | 原彩色与深度预览，需相机依赖和 8091 |
+| 无相机 | 双击 [npc/start-joint.cmd](start-joint.cmd) | 保留文字和可选语音 |
+
+普通模式等左上角模型和右侧场景出现，点「开启普通摄像头」，在浏览器允许相机。让头、肩和两只手都入镜，先观察自己的角色能否跟着抬手。点击「自动发送语义」后保持动作几秒，让 NPC 尝试观察。纯文字可直接输入。只有点击「听一轮」等语音入口才需要麦克风。关闭用相机图标。若权限被拒，请在地址栏的网站设置允许摄像头后重试。黑屏时检查浏览器硬件加速、WebGL2 和其他相机程序。默认开启安全渲染，关闭泛光。
+
+普通摄像头没有实测深度，手臂前伸只适合定性观察。模型和表情仍走同一套 VRM 映射、视野与跟踪超时逻辑。首次运行会准备本地 MediaPipe 和舞台解码器。离线语音模型按玩家端说明另行安装。独立包 `NPC-Link-v1` 和旧版脚本保持原用途。
+
+**历史分支对照** 如需独立运行旧版玩家服务，仅用于无相机或 RealSense。普通摄像头同窗需要当前合并版。如果尚未检出，在 dev-npc 仓库根目录用以下命令创建独立目录。路径已存在时使用现有玩家目录或另选空路径。
 
 ```powershell
 git fetch origin
@@ -35,6 +47,8 @@ npm run link:e2e
 npm run spatial:ui
 npm run spatial:ui -- --extended
 ```
+
+检查三种启动路径可在仓库根运行 `python -B npc/tests/test_camera_modes.py`。启动 `python -B -X utf8 npc/start-joint.py --webcam --test`，然后在 npc/npc-web 执行 `npm run camera:e2e` 和 `npm run joint:e2e`。前者使用合成视频、模拟权限拒绝和模拟 RGB-D 断线重连，不读真人影像。
 
 额外检查真实同窗时，先在一个终端启动无相机联调并加 `--test`，另一个终端在 npc/npc-web 执行 `npm run joint:e2e`。此测试会写入一条合成语音转写事件，请单独使用测试服务。它验证模型正面表情、失去跟踪、背后自动语义和有声输入。其他接收测试要在同窗退出后运行。
 

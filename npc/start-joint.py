@@ -15,13 +15,17 @@ WEB = ROOT / 'npc' / 'npc-web'
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--player', type=Path, default=os.environ.get('NPC_PLAYER_ROOT', ROOT))
-    parser.add_argument('--camera', action='store_true')
+    camera = parser.add_mutually_exclusive_group()
+    camera.add_argument('--camera', action='store_true', help='RealSense RGB-D')
+    camera.add_argument('--webcam', action='store_true', help='Browser webcam, without depth')
     parser.add_argument('--test', action='store_true')
     args = parser.parse_args()
     player = args.player.resolve()
     launcher = player / 'tools/live-preview.py'
     if not launcher.is_file():
         sys.exit('需要 dev-player 工作树。请把玩家仓库目录拖到 start-joint.cmd 上，或用 --player 指定。')
+    if args.webcam and '--webcam' not in launcher.read_text(encoding='utf-8'):
+        sys.exit('此玩家目录不支持普通摄像头同窗，请使用合并后的仓库目录。')
     (player / '.tmp').mkdir(exist_ok=True)
     os.environ['NPC_PLAYER_ROOT'] = str(player)
     for folder in (WEB, player / 'avatar-mocap'):
@@ -45,7 +49,9 @@ def main():
                 sys.exit('NPC 启动超时。')
             # Call only the player-side entry point. joint_session() would restore the old NPC.
             sys.argv = [str(launcher), '--joint']
-            if not args.camera:
+            if args.webcam:
+                sys.argv.append('--webcam')
+            elif not args.camera:
                 sys.argv.append('--voice-only')
             if args.test:
                 sys.argv.append('--test')
