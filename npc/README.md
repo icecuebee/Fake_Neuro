@@ -2,7 +2,43 @@
 
 [网页项目](npc-web/README.md) · [测试与进度](../docs/NPC进度.md) · [公共事件协议](../shared/API.md)
 
-## 给玩家端同学的三个入口
+## 正式同窗联调
+
+[双方项目进度总览](项目进度总览.md) · [NPC 本次验收](../docs/NPC进度.md)
+
+Windows 推荐 64 位 Python 3.12、Node.js 24 和 npm。先关闭旧联调服务，确保本机 4180 和 5178 空闲。首次安装依赖需要网络。基础文字和动作测试无需相机、麦克风或模型密钥。
+
+**两个分支尚未合并时**，保留完整的 dev-npc 和 dev-player 各一份。已有玩家工作树可直接把该文件夹拖到 [start-joint.cmd](start-joint.cmd) 上。如果尚未检出，在 dev-npc 仓库根目录用以下命令创建独立目录。路径已存在时使用现有玩家目录或另选空路径。
+
+```powershell
+git fetch origin
+git worktree add --detach ../Fake_Neuro-player 2e86c8e
+python -B -X utf8 npc/start-joint.py --player ../Fake_Neuro-player
+```
+
+**同一工作树已有双方代码时**，双击 [start-joint.cmd](start-joint.cmd) 即可。默认无相机，用外层输入框输入“蹲下”“半蹲”“站起来”“坐到椅子上”。另从初始位置试“摸一下我的头”“走到我的身后”“杯子给我”。F2 打开互动面板，F3 设置对话来源，默认 Mock。同窗的外部模型和在线朗读均须自行配置和启用，可能向所选服务发送内容并产生费用。请勿使用他人的密钥。
+
+- 相机模式在 Python 启动命令末尾加 `--camera`，还需按玩家端说明安装 RealSense 依赖并释放 8091。切换前 Ctrl+C 退出旧服务。自选玩家目录也可用环境变量 `NPC_PLAYER_ROOT`。
+- 联调固定使用交接的两具示例角色，缺失时从仓库资源复制到本机 public。独立版仍使用原来的 avatar.vrm。可选收藏音色、离线模型和个人配置不在提交内。遇到中文发音文件加载失败时可优先使用英文路径的玩家工作树。
+- 新入口运行本分支 `npc/npc-web/src` 及 `src/motion`，借用玩家端 `tools/live-preview.py` 中的玩家服务入口。它不会调用提取老版 NPC 的函数，也不加载临时补丁或运行时源码替换。玩家端原来的根目录启动器仍用于旧版对照。若改动玩家前端，在其 avatar-mocap 目录重新执行 `node handoff/build.mjs --preview`。
+- 仅启动 NPC 时可在 npc-web 中执行 `npm run joint`，玩家服务需另行提供。HTTP v1 和双通道职责见[传输说明](双通道提案.md)。
+
+### 无硬件验证
+
+仓库根目录运行 `python shared/test_contract.py` 和 `python npc/tests/test_v1_receiver.py`。在 npc/npc-web 中安装依赖后依次执行以下命令。浏览器测试需要 Playwright Chromium，建议串行运行。Windows 可为本次终端设置 `$env:NPC_TEST_GPU='1'`。
+
+```powershell
+npm run link:check
+npm run embodied:check
+npm run regress -- --strict
+npm run link:e2e
+npm run spatial:ui
+npm run spatial:ui -- --extended
+```
+
+额外检查真实同窗时，先在一个终端启动无相机联调并加 `--test`，另一个终端在 npc/npc-web 执行 `npm run joint:e2e`。此测试会写入一条合成语音转写事件，请单独使用测试服务。它验证模型正面表情、失去跟踪、背后自动语义和有声输入。其他接收测试要在同窗退出后运行。
+
+## 原有的三个独立入口
 
 请使用完整仓库的 `dev-npc` 分支。Windows 安装 Node.js 22.12+（含 npm）后，直接双击下表中的文件。首次启动会联网安装锁定版本的依赖，自动准备默认角色并打开浏览器。网址以终端显示为准。保持窗口开启，用完按 Ctrl+C 停止。
 
@@ -16,7 +52,7 @@
 
 **切换真人输入**　先停止演示，再启动玩家端 01 或 03，双击 `start-link.cmd`。等已连接后发新事件。首次连接会略过缓存，断线时自动重连。接收页需要保持可见，输入框未发送的草稿会让外部事件暂时排队。只保留一个接收页，避免多个角色实例分别回应。两个联调入口固定使用离线规则，默认关闭朗读，不读取个人模型配置，也不改原有设置。
 
-**当前能力**　只把 utterance 当作原话。右手挥手、左手挥手、点头、摇头等已知动作由玩家模型先播放，再由 NPC 观察。每条最多播放三个不同动作。“双手比心”借用双手合拢近似，手指形状和微笑尚未还原。未支持的纯动作会跳过。描述、意图推测和声学曲线不会送进大脑。[连续骨骼与表情提案](双通道提案.md) 等双方确认，尚未上线。
+**当前能力**　只把 utterance 当作原话。右手挥手、左手挥手、点头、摇头等已知动作由玩家模型先播放，再由 NPC 观察。每条最多播放三个不同动作。“双手比心”借用双手合拢近似，手指形状和微笑尚未还原。未支持的纯动作会跳过。描述、意图推测和声学曲线不会送进大脑。[连续骨骼与表情](双通道提案.md) 请用上面的正式同窗入口。
 
 也可在 `npc/npc-web` 中先执行 `npm ci`，再选 `npm run demo`、`npm run link` 或 `npm run dev`。测试命令为 `npm run link:check` 和 `npm run link:e2e`，后者需安装 Playwright Chromium 并空出 4180 端口。接收功能依赖本机 Vite 开发服务，静态构建不包含本机接收服务。
 

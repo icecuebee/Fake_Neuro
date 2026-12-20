@@ -1,3 +1,4 @@
+import { applyLive } from '../link/live.js';
 /**
  * 控制层：把「基础姿态 + 手势 + idle 扰动」合成最终的骨骼旋转与表情权重
  *
@@ -143,7 +144,7 @@ export function createRig(vrm, opts = {}) {
    *                                                                                    不传 = 1 = 无条件跟踪（S1b 行为，用于 A/B 对照）
    * @param {number} p.dt
    */
-  function apply(p) {
+  function apply(p) { vrm.roomMotion?.restore(); vrm.bodyDirector?.restore();
     const dt = p.dt ?? 1 / 60;
     const gestureBones = p.gestureBones ?? {};
     const idleBones = p.idleBones ?? {};
@@ -389,7 +390,11 @@ export function createRig(vrm, opts = {}) {
     stance?.apply(dt,gestureBones);
     if(motor && reach.active)expressPosture(frame,reach,stance,gestureBones);
     reach?.apply(dt,p.restHands,gestureBones);
-    vrm.update(dt);
+    p.lowerBody?.apply(dt,p.lowerBody.seat || 0);
+    if(vrm.embrace?.posing)vrm.embrace.pose();else vrm.bodyDirector?.frame(dt,reach?.active || vrm.bodyLocked);
+    vrm.roomMotion?.apply(dt);
+    if (opts.playerControlled) applyLive(vrm,reach?.active);
+    vrm.update(dt); vrm.embrace?.measure();
     reach?.measure();
   }
 
@@ -474,7 +479,7 @@ export function createRig(vrm, opts = {}) {
       const fwd = fwdOut ?? new THREE.Vector3();
       // 绕她的 up 轴转 lastYaw。角度符号与写进骨骼的完全一致，
       // 所以这里不需要再猜"正负"——它已经是同一份数。
-      fwd.copy(frame.forward).applyAxisAngle(frame.up, lastYaw * D2R).normalize();
+      fwd.copy(frame.forward).applyAxisAngle(frame.up, lastYaw * D2R+(vrm.roomMotion?.scanYaw||0)).normalize();
       return { eye, forward: fwd };
     },
     /** 门控当前用的头朝向偏了多少度（相对身体；负 = 她的右手边） */

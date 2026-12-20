@@ -10,6 +10,14 @@ export function readEnvironment({objects,eye,forward,occluded,palmSeen,shoulder,
   const visible = [];
   for (const o of objects) {
     const {id,type,holder,point}=o;
+    if(type==='chair'&&point){
+      const {h,v}=angleOf({eye,forward},point);
+      if(Math.abs(h)<=55 && v>=-DEFAULTS.fovHalfVDown && v<=DEFAULTS.fovHalfVUp &&
+          point.distanceTo(eye)<=DEFAULTS.maxDist && !occluded(eye,point))
+        visible.push({id,type,name:'椅子',holder,position:xyz(point),occupied:o.occupied,
+          possible:o.occupied?[]:['sit'],range:'outside_arm'});
+      continue;
+    }
     if (!Object.hasOwn(PROPS,type) || !point || !['player','npc','stand','free'].includes(holder)) continue;
     if (holder !== 'npc') {
       const {h,v}=angleOf({eye,forward},point);

@@ -61,6 +61,7 @@ try {
   console.log('首次进入和未保存刷新通过');
   await page.keyboard.press('F2');
   await page.uncheck('#tts-toggle');
+  await page.keyboard.press('F3');
   await page.click('#save-settings');
   assert.ok(await page.evaluate(() => !('apiKey' in JSON.parse(localStorage.getItem('npc-web.settings.v1')))));
   for (const stream of [true, false]) {

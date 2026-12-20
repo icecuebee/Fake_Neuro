@@ -16,17 +16,17 @@ eq(read({occluded:()=>true}).objects.length,0);
 eq(read({forward:new Vector3(0,0,-1)}).objects.length,0);
 const world=read(), input='杯子在台上';
 const frame={scene:{world}};
-for(const text of [input,'水杯放在台子上。','台座上有个杯子','拿一下杯子','帮我拿杯子。']){
+for(const text of [input,'水杯放在台子上。','台座上有个杯子','拿一下杯子','帮我拿杯子。','你能不能帮我拿一下杯子？','你能帮我拿杯子吗？']){
   eq(localChoice(behaviorContext(text,frame),text),'pickupCup');
 }
-for(const text of ['杯子在台上吗？','杯子不在台上','杯子在台上，先别拿','我自己去拿杯子','杯子在台上，别动','杯子在台上，你等一下','你好']){
+for(const text of ['杯子在台上吗？','杯子不在台上','你不能拿杯子','如果你能拿杯子吗？','杯子在台上，先别拿','我自己去拿杯子','杯子在台上，别动','杯子在台上，你等一下','你好']){
   eq(localChoice(behaviorContext(text,frame),text)==='pickupCup',false);
 }
 
 // 本地 SSE 固定回复，覆盖先出口的台词和整包动作的一致性。
 const original=globalThis.fetch;
 try{
-  async function turn(reply,behavior,text=input,live=world.objects){
+  async function turn(reply,behavior,text=input,live=world.objects,scene=frame.scene){
     let early;
     globalThis.fetch=async()=>{
       const raw={turn_id:1,intent:'回应',self_check:{want_to_convey:['倾听']},
@@ -37,12 +37,23 @@ try{
       return new Response(chunks+'data: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});
     };
     const brain=createBrain({persona:{},mode:'llm',llmConfig:{endpoint:'http://localhost/fixture',model:'stub'}});
-    const r=await brain.think(text,{behavior:{...frame,liveObjects:()=>live},onPartial:q=>early=q});
+    const r=await brain.think(text,{behavior:{...frame,scene,liveObjects:()=>live},onPartial:q=>early=q});
     eq(r.validation.ok,true);
     eq(early.text,r.plan.utterance.text);
     eq(early.behavior,r.behavior.chosen);
     return r;
   }
+  const npcCup=[{...world.objects[0],id:'cup-9',type:'cup',holder:'npc'}];
+  const scene={world:{objects:npcCup},exchange:{ready:true,allowSpeech:true}};
+  eq((await turn('行吧。','nod','把杯子给我',npcCup,scene)).behavior.exchange.chosen,'transfer');
+  eq((await turn('我不给。','shake','把杯子给我',npcCup,scene)).behavior.exchange.chosen==='transfer',false);
+  eq((await turn('行吧。','nod','把杯子给我',[],scene)).behavior.exchange.chosen==='transfer',false);
+  for(const [text,ok] of [['帮我把杯子递过来。',true],['能不能把杯子给我？',true],['不要把杯子给我。',false],['我把杯子给你',false]]){
+    const brain=createBrain({persona:{},mode:'mock'});
+    const result=await brain.think(text,{behavior:{scene}});
+    eq(result.behavior.exchange?.chosen==='transfer',ok);
+  }
+
   for(const [line,key] of [['我自己去拿。','none'],['好，我这就拿。','nod'],['好。','pickupCup'],['不用，我自己去拿吧。',undefined]]){
     const r=await turn(line,key);
     eq(r.behavior.pickup.target,cup.id);

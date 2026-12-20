@@ -125,7 +125,7 @@ export function createProximity(cfg = {}) {
    * @param {boolean} [o.armed] 身体现在能不能动（仲裁器）。false = 先记着
    * @returns {null | {kind:string, distance:number, occludedRatio:number}}
    */
-  function update({ now, seen, distance, occludedRatio = 0, armed = true }) {
+  function update({ now, seen, distance, occludedRatio = 0, armed = true, allowClose = true }) {
     if (!seen) {
       // 看不见 → 沉默，且**复位**（理由见文件头）。
       // crossedSince 也要清：复位之后"第一次跨过阈值"是下一次看见才发生的事，
@@ -143,7 +143,7 @@ export function createProximity(cfg = {}) {
     if (d === null) return null;
     const occ = Number.isFinite(occludedRatio) ? occludedRatio : 0;
 
-    prevDist = d;
+    prevDist = d; if(!allowClose)crossedSince.too_close=null;
     prevOcc = occ;
 
     /* ── 先解除（滞回的另一半）──
@@ -154,13 +154,13 @@ export function createProximity(cfg = {}) {
     if (inBlocked && occ <= c.blockExit) inBlocked = false;
 
     /* ── 记下第一次跨过阈值的时刻（等身体时要用）── */
-    if (!inClose && d <= c.closeDist && crossedSince.too_close === null) crossedSince.too_close = now;
+    if (allowClose && !inClose && d <= c.closeDist && crossedSince.too_close === null) crossedSince.too_close = now;
     if (!inBlocked && occ >= c.blockRatio && crossedSince.blocked === null) crossedSince.blocked = now;
     if (!inAway && d >= c.awayDist && crossedSince.backed_away === null) crossedSince.backed_away = now;
 
     /* ── 再看有没有跨过阈值 ── */
     const crossed = [];
-    if (!inClose && d <= c.closeDist) crossed.push('too_close');
+    if (allowClose && !inClose && d <= c.closeDist) crossed.push('too_close');
     if (!inBlocked && occ >= c.blockRatio) crossed.push('blocked');
     if (!inAway && d >= c.awayDist) crossed.push('backed_away');
     if (!crossed.length) return null;

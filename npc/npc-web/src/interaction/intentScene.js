@@ -86,7 +86,7 @@ export function createIntentScene({stage,rig,playerAvatar,interactions,reset}){
   }
   picker.onchange=()=>set(picker.value);
   set('none');
-  return {objects,update,set,binding,get stand(){return standPlaced?place:null;},get id(){return 'cup-'+version;},get distance(){return plan?.distance;},get holder(){return holder;},
+  return {cup,standMesh:stand,objects,update,set,binding,get stand(){return standPlaced?place:null;},get id(){return 'cup-'+version;},get distance(){return plan?.distance;},get holder(){return holder;},
     get pose(){return {position:cup.position.toArray(),rotation:cup.quaternion.toArray(),
       tilt:Math.acos(Math.min(1,up.clone().applyQuaternion(cup.quaternion).y))*180/Math.PI};}};
 }

@@ -36,7 +36,7 @@ import * as THREE from 'three';
 import { D2R, wrapYaw, wishDirOf, forwardOf, faceYawTo } from './heading.js';
 
 const MOVE_KEYS = new Set([
-  'KeyW', 'KeyS', 'KeyQ', 'KeyE', 'KeyA', 'KeyD', 'ShiftLeft', 'ShiftRight',
+  'ArrowUp', 'ArrowDown', 'KeyW', 'KeyS', 'KeyQ', 'KeyE', 'KeyA', 'KeyD', 'ShiftLeft', 'ShiftRight',
 ]);
 
 /**
@@ -62,7 +62,7 @@ export function stepMotion(yaw, held, dt, cfg = {}) {
   const nextYaw = wrapYaw(yaw + turn * turnSpeed * D2R * dt);
 
   // f = 前(+W) 后(−S)；s = 角色右(+E) 左(−Q)
-  const f = (has('KeyW') ? 1 : 0) - (has('KeyS') ? 1 : 0);
+  const f = ((has('KeyW') || has('ArrowUp')) ? 1 : 0) - ((has('KeyS') || has('ArrowDown')) ? 1 : 0);
   const s = (has('KeyE') ? 1 : 0) - (has('KeyQ') ? 1 : 0);
   const dir = wishDirOf(nextYaw, f, s);
   const speed = (f || s)
@@ -232,12 +232,20 @@ export function createBody({
     if (!MOVE_KEYS.has(e.code)) return;
     const el = e.target;
     // 在输入框里打 "wasd" 不能把人走出去
-    if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+    if (el && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+    if(e.code.startsWith('Arrow'))e.preventDefault();
     held.add(e.code);
   };
   const onKeyUp = (e) => held.delete(e.code);
   const onBlur = () => held.clear(); // 切窗口回来不能一直往前走
 
+  function forwarded(e){
+    if(e.origin!=='http://127.0.0.1:4180' || e.source!==window.parent || e.data?.type!=='npc-move')return;
+    const {code,down}=e.data;
+    if(code==='clear')onBlur();
+    else if(MOVE_KEYS.has(code)){if(down)held.add(code);else held.delete(code);}
+  }
+  window.addEventListener('message',forwarded);
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', onBlur);
@@ -262,14 +270,27 @@ export function createBody({
     wish.set(step.wish.x, 0, step.wish.z);
 
     if(o.approach && held.size===0){
-      const delta=wrapYaw(Math.PI-yaw);
-      yaw=wrapYaw(yaw+Math.max(-3*dt,Math.min(3*dt,delta)));
-      wish.set(o.approach.x-pos.x,0,o.approach.z-pos.z).multiplyScalar(4).clampLength(0,0.92);
+      const dx=o.approach.x-pos.x,dz=o.approach.z-pos.z;
+      const distance=Math.hypot(dx,dz);
+      // 行走中沿弧线转身，到达目标后再对齐物体。
+      const heading=distance>.012?Math.atan2(dx,dz):(o.approach.yaw??Math.PI);
+      const delta=wrapYaw(heading-yaw);
+      yaw=wrapYaw(yaw+THREE.MathUtils.clamp(delta,-3.6*dt,3.6*dt));
+      const facing=.10+.90*THREE.MathUtils.smoothstep(Math.cos(delta),-.68,.99);
+      const arc=THREE.MathUtils.clamp(delta,-1.15,1.15)*.58*THREE.MathUtils.smoothstep(distance,.09,.48);
+      wish.set(dx,0,dz).multiplyScalar(5).clampLength(0,1.08).multiplyScalar(distance>.012?facing:1).applyAxisAngle(new THREE.Vector3(0,1,0),-arc);
     }
 
     /* 一阶平滑：起步和刹车都有一点惯性，vel 才像"在动"而不是布尔开关 */
     const k = 1 - Math.exp(-dt * 14);
     vel.lerp(wish, k);
+    if (o.approach && !held.size && vel.lengthSq() > 0) {
+      // 路点突变时惯性可能使脚向侧后方滑动。保留转弯，但限制速度与身体朝向的夹角。
+      const drift = wrapYaw(Math.atan2(vel.x, vel.z) - yaw);
+      const heading = yaw + THREE.MathUtils.clamp(drift, -Math.PI/5, Math.PI/5);
+      const speed = vel.length();
+      vel.set(Math.sin(heading)*speed, 0, Math.cos(heading)*speed);
+    }
     if (vel.lengthSq() < 1e-6) vel.set(0, 0, 0);
 
     pos.addScaledVector(vel, dt);
@@ -340,6 +361,7 @@ export function createBody({
   }
 
   function dispose() {
+    window.removeEventListener('message',forwarded);
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
     window.removeEventListener('blur', onBlur);

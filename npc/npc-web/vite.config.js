@@ -5,7 +5,7 @@ import { localLLM } from './local-llm.mjs';
 import { playerLink } from './scripts/link-server.mjs';
 
 export default defineConfig(({ mode }) => ({
-  plugins: [localModels, ['npc-demo','npc-link'].includes(mode)
+  plugins: [localModels, ['npc-demo','npc-link','npc-joint'].includes(mode)
     ? playerLink({ demo: mode === 'npc-demo' }) : localLLM],
   server: {
     fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '*.local.json', '**/*.local.json'] },

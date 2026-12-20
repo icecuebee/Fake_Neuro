@@ -62,7 +62,7 @@ export function createExchangeLab({ stage, rig, playerAvatar, body, stance, play
     if(j.paired) {
       player.reach.reset();
       playerStance.reset();
-      if(j.space){playerAvatar.root.position.set(body.pos.x,0,body.pos.z);playerAvatar.root.rotation.y=playerAvatar.alignY+body.yaw;playerAvatar.root.updateMatrixWorld(true);}
+      if(j.space){playerAvatar.root.position.set(body.pos.x,0,body.pos.z);playerAvatar.orient(body.yaw);playerAvatar.root.updateMatrixWorld(true);}
       const {x,z,yaw,visible}=j.saved;
       if(!j.binding){
         body.teleport(x,z,yaw);

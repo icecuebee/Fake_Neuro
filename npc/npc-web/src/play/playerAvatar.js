@@ -1,3 +1,4 @@
+import { restoreLive } from '../link/live.js';
 /**
  * 玩家人形：把「胶囊」换成第二具 VRM，并让它真的做动作
  *
@@ -163,6 +164,10 @@ export function createPlayerAvatar(vrm, opts = {}) {
   // alignToForward 在 loadVRM 里已经把模型转到朝 +Z，并把这个旋转写在
   // root.rotation.y 上。之后的"面向她"要**叠加**在它上面，不能覆盖。
   const alignY = root.rotation.y;
+  // Euler XYZ has two representations beyond 90 degrees. Never retain old X/Z
+  // components after the reach stance restores a quaternion.
+  const alignment=root.quaternion.clone(), upAxis=new THREE.Vector3(0,1,0);
+  function orient(yaw){root.quaternion.setFromAxisAngle(upAxis,yaw).multiply(alignment);}
 
   const tinted = tintMaterials(root, cfg.tint, cfg.tintAmount);
 
@@ -241,6 +246,8 @@ export function createPlayerAvatar(vrm, opts = {}) {
    * @param {{x:number,z:number}} [p.target] 兼容旧参数；朝向已改为吃 p.yaw，不再从位置反推
    */
   function frame(p) {
+    restoreLive(vrm);
+    rig.legs?.restore();
     const pos = p.pos;
     // 朝向的唯一来源是 body.yaw。老调用方没传就退回"面向她"的取景值，
     // 不让画面突然朝 +Z（会像人瞬间转了 75°）—— 但这个分支只作兜底。
@@ -248,8 +255,9 @@ export function createPlayerAvatar(vrm, opts = {}) {
       ? p.yaw
       : faceYawTo(pos, p.target ?? { x: 0, z: 0 }, cfg.maxFaceDeg);
     lastYaw = yaw;
-    root.position.set(pos.x, 0, pos.z);
-    root.rotation.y = alignY + yaw;
+    const sit=rig.legs?.seat || 0;
+    root.position.set(pos.x, 0, pos.z+.36*sit*sit*sit*(sit*(sit*6-15)+10));
+    orient(yaw);
     footRing.position.set(pos.x, 0, pos.z);
 
     if (!visible) return;
@@ -283,6 +291,7 @@ export function createPlayerAvatar(vrm, opts = {}) {
     opts.lookAtRig?.getHeadWorld(gazeTarget);
     rig.apply({
       dt: p.dt,
+      lowerBody:rig.legs,
       gestureBones: bones,
       // 不传 expressions / mouth / blink / saccade：玩家不说话、不做表情，
       // 只做动作。表情管理器收到空对象就是全 0，不会留下上一帧的笑。
@@ -317,6 +326,7 @@ export function createPlayerAvatar(vrm, opts = {}) {
     get tinted() {
       return tinted;
     },
+    orient,
     get alignY() {
       return alignY;
     },

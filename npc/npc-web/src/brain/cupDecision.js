@@ -1,7 +1,19 @@
 import { applyAgency } from './cupAgency.js';
 import { CUP_CHOICES } from '../plan/behavior.js';
 
-// 只在伸手与物品话题相交时提出交接选项。角色可以拒绝清晰的邀请。
+// A verbal request identifies the object, not a fabricated palm observation.
+// Navigation and the contact controller still require a visible reachable hand.
+export function verbalRequest(text,scene,gesture){
+  if(!scene?.exchange?.allowSpeech || !/杯/.test(text) ||
+    !/(给我|递我|借我|还我|递过来|递来|递一下给我|递一下杯|把杯子递一下)/.test(text))return null;
+  if(/不|别|等等|等一下|停|取消|如果|假如|等会|稍后|晚点|先放|我给|我递|给你|他给|她给/.test(text.replace(/能不能|可不可以|好不好|特别/g,'')) ||
+     gesture?.sequence?.some(x=>x==='shake'||x==='lean_back'))return null;
+  const cups=scene.world?.objects?.filter(o=>o.type==='cup' && o.holder==='npc' && o.id?.startsWith('cup-'));
+  if(cups?.length!==1)return null;
+  return {cup:cups[0],direction:'request',verbal:true,no:false,explicit:true,
+    issue:scene.exchange.issue,eligible:scene.exchange.ready,ready:scene.exchange.ready};
+}
+
 export function cupContext(text,h,scene) {
   if(!scene.exchange || !h)return null;
   const cups=h.objects.filter(o=>o.type==='cup');
@@ -40,6 +52,10 @@ export function decideCup(c,reading,source,key,mood,text='',motive){
   const local=c.no?'refuse':!valid?'ask':
     guarded && !(a?.reconsider || a?.stage==='reopen' || a?.familiar && a?.before.pressure===0 && a?.purpose) ? 'refuse':
     c.eligible?'transfer':'accept';
+  const agree=c.verbal && valid && !guarded && !declinesExchange(text) &&
+    /^(好[的啊哦呀吧]?|行吧|行啊?|可以[呀啊]?|没问题|给你|拿好|接着|当然可以|嗯+)([，。！!~～、\s]|$)/.test(text.trim()) &&
+    !/等|稍后|先不|暂时|待会|稍等|再说|但|不过|之后|[?？]/.test(text);
+  if(source==='llm' && agree && c.eligible && (!key || key==='none' || key==='accept'))key='transfer';
   const requested=source==='mock'?local:source==='llm' && typeof key==='string' && Object.hasOwn(CUP_CHOICES,key)?key:null;
   let chosen=requested??'ask',reason=requested?null:'未得到有效交接选择';
   if(c.no || reading?.chosen==='stop'){
@@ -63,12 +79,12 @@ export function decideCup(c,reading,source,key,mood,text='',motive){
   const line={
     refuse:c.no?'好，先不动。':(from==='npc'?'我想先自己拿着。':'我现在不想接。'),
     ask:reading?.clarification??(c.cup?'你想怎么处理杯子？':'你说的是哪个杯子？'),
-    accept:'好，我愿意。等你准备好再交接吧。',
+    accept:c.verbal && !c.ready ? (c.issue || '先站稳，等我能靠近再递给你。') : '好，我愿意。等你准备好再交接吧。',
     transfer:from==='player'?'好，我过来接。':'好，我走过来递给你。'
   }[chosen];
   const inconsistent=chosen==='accept' && /接稳|接着|拿去|拿着|过来拿|伸手来/.test(text) ||
     chosen==='refuse' && /行吧|好的|给你吧|我来接/.test(text) && !declinesExchange(text);
-  const replace=inconsistent||source==='mock'||reason||(chosen==='ask' && reading?.clarification)||/已经.{0,5}(拿到|递给|接过|接到)|接到[了啦]|拿好[了啦]/.test(text);
+  const replace=c.verbal && !c.ready || inconsistent||source==='mock'||reason||(chosen==='ask' && reading?.clarification)||/已经.{0,5}(拿到|递给|接过|接到)|接到[了啦]|拿好[了啦]/.test(text);
   const agency=a && {...a,motive:policy.motive};
   return {source,requested,chosen,reason,playerStop,agency,target:c.cup?.id??null,from,
     to:from==='player'?'npc':from==='npc'?'player':null,

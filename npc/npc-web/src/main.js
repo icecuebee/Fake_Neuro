@@ -1,3 +1,15 @@
+import { roomMotion } from './motion/room-motion.mjs';
+import { makeEmbrace } from './motion/npc-embrace.mjs';
+import { playerClosing, runSequence } from './motion/turn-order.mjs';
+import { makeDirector } from './motion/body-director.mjs';
+import { performanceLayer } from './motion/npc-performance.mjs';
+import { connectPose, live, liveEpoch } from './link/live.js';
+import { clearView, sampleVision } from './link/vision.js';
+import * as BodyMath from 'three';
+import {compilePlayerGesture as compileAct} from './compile/playerGesture.js';
+import {sampleCompiled as sampleAct} from './compile/compile.js';
+import {createRoom} from './interaction/room.js';
+import { neuralVoice } from './play/neuralVoice.js';
 /**
  * 主入口：把舞台 / 角色 / 编译器 / 播放器 / 大脑 / 语音 串成一条回路
  *
@@ -37,6 +49,7 @@ import { createStage, createPartition } from './stage.js';
 import { createUI, localProfile } from './ui.js';
 import { loadVRM, readMeta, inspect } from './avatar/load.js';
 import { createRig } from './play/rig.js';
+import {createConversationMotion} from './play/conversationMotion.js';
 import { createIdle } from './play/idle.js';
 import { createPlayer } from './play/player.js';
 import { connectPlayer } from './link/panel.js';
@@ -97,8 +110,10 @@ const AVATAR_URL = samples ? '/__sample/'+samples[0]+'.vrm' : '/avatar.vrm';
 
 async function main() {
   const demo = import.meta.env.MODE === 'npc-demo';
-  const linked = import.meta.env.DEV && (demo || import.meta.env.MODE === 'npc-link');
-  const ui = createUI(linked ? null : await localProfile(), linked);
+  const joint = import.meta.env.DEV && import.meta.env.MODE === 'npc-joint';
+  const linked = import.meta.env.DEV && (joint || demo || import.meta.env.MODE === 'npc-link');
+  if (joint) connectPose();
+  const ui = createUI(linked ? null : await localProfile(), linked, joint);
   const stage = createStage(document.getElementById('view'));
 
   ui.boot('正在加载 VRM', samples ? `NPC ${samples[0]} · 玩家 ${samples[1]}` : '正在加载两具角色…');
@@ -111,8 +126,8 @@ async function main() {
     // clone 出来的树仍指回原模型的骨头，给"玩家"写手臂会动到"她"身上。
     // 详见 play/playerAvatar.js 顶部。
     [vrm, playerVrm] = await Promise.all([
-      loadVRM(AVATAR_URL, (msg) => ui.boot('正在加载 VRM', msg)),
-      samples ? loadVRM('/__sample/'+samples[1]+'.vrm') : loadVRM(AVATAR_URL),
+      loadVRM(joint && !samples ? '/npc-preview.vrm' : AVATAR_URL, (msg) => ui.boot('正在加载 VRM', msg)),
+      samples ? loadVRM('/__sample/'+samples[1]+'.vrm') : loadVRM(joint ? '/player-preview.vrm' : AVATAR_URL),
     ]);
   } catch (e) {
     console.error(e);
@@ -136,6 +151,7 @@ async function main() {
   const align = vrm.scene.userData.__align ?? { rotatedDeg: 0, source: '?', before: [] };
 
   /* ── 控制层 ── */
+  const directorIK = vrm.bodyDirector = makeDirector(BodyMath,vrm);
   const rig = createRig(vrm, { scene: stage.scene, reach: true });
 
   ui.boot(
@@ -150,7 +166,7 @@ async function main() {
   );
 
   /* ── 感知：一道闸 + 一具身体 + 一层可视化 ── */
-  const motion = createPlayerMotion({vrm:playerVrm, scene:stage.scene, npc:rig});
+  const motion = createPlayerMotion({vrm:playerVrm, scene:stage.scene, npc:rig, tintAmount:joint ? 0 : undefined});
   const { body, playerAvatar, playerGesture, observation, pipeline } = motion;
   // 可遮挡的实体：只有环境，**绝不放两具 vrm.scene**（自己挡自己 = 永远看不见）
   const occluder = createOccluder();
@@ -308,6 +324,7 @@ async function main() {
 
   /* ── 其余组件 ── */
   const idle = createIdle();
+  const beats=createConversationMotion(); const acting=performanceLayer(compileAct,sampleAct);
   /**
    * idle 开关（呼吸 / 眨眼 / 视线微跳）。
    *
@@ -335,13 +352,14 @@ async function main() {
   /** S3：先于 brain 创建，注入进去（见上方 recallTrigger 处的说明） */
   const memory = createMemory({ clock: () => performance.now() / 1000 });
 
-  const tts = createTTS({ enabled: ui.settings.tts !== false });
+  const tts = neuralVoice(createTTS({ enabled: ui.settings.tts !== false }), linked && !demo && parent !== window); acting.bind(tts);
   /* 口型跟随：由 TTS 的逐词边界驱动（见 play/lipsync.js）。
    * 旧做法是把音节铺在**估算时长**上 —— 实测 SAPI 说一句话比估算长 30%+，
    * 结果是"声音还在响，嘴已经闭上了"。 */
   const lipsync = createLipsync({ seed: 7 });
   // P4：Chrome 第一次 speak 才加载语音引擎，先无声叫醒它（见 play/tts.js 的 warmup）
-  setTimeout(() => tts.warmup(), 700);
+  if(linked)window.addEventListener('pointerdown',()=>tts.warmup(),{once:true});
+  else setTimeout(() => tts.warmup(), 700);
 
   const brain = createBrain({
     persona,
@@ -392,7 +410,7 @@ async function main() {
     occupied: () => frozen || busy || player.playing || tts.speaking,
     playerBusy: () => !!playerGesture.playing,
   });
-  const sceneReader = createSceneReader({rig,playerAvatar,occluder,objects:()=>intentScene.objects()});
+  let roomObjects=()=>[]; const sceneReader = createSceneReader({rig,playerAvatar,occluder,objects:()=>[...intentScene.objects(),...roomObjects()]});
   const readout=document.getElementById('intent-readout');
   let cupControl,initiative,playerCup;
   const npcWait=createNpcWait({onEnd(w){
@@ -435,6 +453,14 @@ async function main() {
     document.getElementById('cup-status').textContent='等待新请求';
   };
   const navigation=createNpcApproach({rig,body,scene:intentScene,occluder});
+  const canSeePlayer = () => clearView(playerEntry(), playerAvatar.visible && !document.hidden);
+  const embrace = vrm.embrace = makeEmbrace(BodyMath, {
+    rig, body, playerAvatar, director:directorIK, blocked:navigation.blocked, note:showNote,
+    canTarget:canSeePlayer,
+    occupied:() => room.seated || playerCup.active || interactions.active || cupControl.active ||
+      navigation.returning || ['npc','player'].includes(intentScene.holder),
+  });
+  window.addEventListener("keydown",e=>{if(e.key==="Escape")embrace.cancel()});
   cupControl=createCupControl({body,scene:intentScene,interactions,navigation,
     onProgress(job){
       if(job.chosen==='pickup')return behaviorPlayer.pickupProgress(job);
@@ -462,6 +488,7 @@ async function main() {
       return;
     }
     initiative.clear();
+    room.reset();
     body.teleport(0,1.6,Math.PI);
     sceneReader.reset();
     readout.textContent='已就位，可以输入（伸手）可以吗？';
@@ -559,6 +586,15 @@ async function main() {
     },
   });
   let queuedGesture=null;
+  const room=createRoom({stage,body,avatar:playerAvatar,cups:intentScene,
+    busy:()=>frozen || busy || playerCup.active || cupControl.active || interactions.active || playerGesture.playing,
+    blocked:at=>occluder.query(new THREE.Vector3(body.pos.x,.75,body.pos.z),new THREE.Vector3(at.x,.75,at.z)),
+    send:text=>handleSend(text),notice:text=>showNote(text)});
+  roomObjects=room.objects;
+  const furniture=vrm.roomMotion=roomMotion(BodyMath,{rig,room,body,world:()=>senseWorld(null),
+    blocked:navigation.blocked,notice:showNote,occupied:()=>interactions.active||cupControl.active||playerCup.active||navigation.returning||intentScene.holder==='npc'});
+  window.addEventListener('keydown',e=>{if(e.key==='Escape')furniture.cancel()});
+  if(linked && !demo && parent!==window)intentScene.set('stand');
   const cupBar=document.getElementById('cup-actions');
   const heldButton=k=>document.getElementById('held-'+k);
   for(const [key,text] of Object.entries({hold:'（递水）',offer:'（递杯）给你。',place:'（放下杯子）',take:'（拿起杯子）',cancel:'（收回手）'})){
@@ -605,6 +641,12 @@ async function main() {
       return false;
     }
     if (!line.text && !line.actions.length && !line.cupAction) return false;
+    if(room.mode!=='idle' && (line.cupAction==='take'||line.cupAction==='place')){
+      if((line.cupAction==='take' && intentScene.holder==='stand') ||
+         (line.cupAction==='place' && intentScene.holder==='player')){
+        room.action('cup');return true;
+      }
+    }
     if(line.actions.some(a=>a.offer) && intentScene.holder!=='player'){
       showNote('请先拿起台座上的杯子，或在杯子位置选择玩家右手。',true);return false;
     }
@@ -625,7 +667,7 @@ async function main() {
     readout.textContent='正在观察…';
     /* 领号：从这一刻起，所有在飞的旧回合都过期（它们回来时会自己 return）。
      * 然后掐断"已经出口"的东西 —— 没有在发生的事就什么都不做（不误伤刚排上的嗯）。 */
-    const myTurn = turns.open();
+    const myTurn = turns.open(); directorIK.prepare(playerText);
     queuedGesture=null;
     const mood = rig.motor.mood;
     const pending=cupControl.job?.chosen==='transfer' && ['queued','waiting','approach'].includes(cupControl.job.stage);
@@ -636,7 +678,8 @@ async function main() {
     behaviorPlayer.stop('新一轮对话');
     interactions.stop();
     rig.reach.cancel(true);
-    interrupt.run('player');
+    interrupt.run('player'); furniture.cancel();
+    embrace.begin(playerText);
     /* 取走"上一句被打断"的记录，喂给这一轮。取走而不是 peek 的理由见
      * `play/interrupt.js` 的 take()：这份处境只对紧接着这一轮有意义，
      * 留着会让后面每一轮 prompt 都在念"我上一句没说完"。
@@ -649,10 +692,24 @@ async function main() {
     // 她一开口……不对，是你一开口。听觉是全向的，就算你站在她背后，
     // 门控也要给出 heard —— 这是 M2 里唯一能验证"声音穿透视野"的地方。
     if (playerText) body.markSpeaking(2.6);
-    busy = !!playerText;
+    busy = !!playerText || !!line.vision;
     ui.setBrainStatus(line.actions.length ? '正在播放你的动作…' : '思考中…');
 
 
+    const roomCommand = !line.actions.length && !line.cupAction && furniture.intent(playerText);
+    if(roomCommand){
+      directorIK.reset();npcWait.end('切换场景动作');
+      try{
+        const outcome=await furniture.run(roomCommand);
+        if(!turns.isCurrent(myTurn))return;
+        readout.textContent=outcome.message;ui.setBrainStatus(outcome.ok?'完成':'未完成');
+        ui.showSpeech(outcome.message,'',2400);
+        await tts.speak(outcome.message,{}, {onStart:()=>lipsync.begin(outcome.message,performance.now()),
+          onBoundary:ev=>lipsync.word(ev),onEnd:()=>lipsync.end()});
+      }finally{if(turns.isCurrent(myTurn))busy=false}
+      return true;
+    }
+    if((furniture.seated||furniture.crouched) && (line.cupAction||embrace.relevant()||/杯子|过来|靠近/.test(playerText)))await furniture.run('stand');
     if(line.cupAction==='cancel'){
       sceneReader.reset();
       playerCup.cancel();
@@ -762,7 +819,7 @@ async function main() {
       // 垫音**不带** queue：新回合第一条要能把上一轮还没播完的真话掐掉
       speak: (text, opts) => tts.speak(text, { volume: 0.8, rate: 1.02 }, opts),
       maxCount: 1,
-      enabled: () => tts.enabled && brain.mode === 'llm',
+      enabled: () => tts.enabled && !tts.neural && brain.mode === 'llm',
       onFirstSound: () => {
         if (firstSoundMs == null) {
           firstSoundMs = Math.round(performance.now() - submitAt);
@@ -815,6 +872,11 @@ async function main() {
        * 转头、扇形、识别器都吃同一帧，多算一次就会有两套坐标。
        */
       const presence = presenceOf(perception, { entityId: 'player_1' });
+      const vision = canSeePlayer() ? line.vision : null;
+      if (vision?.gesture) {
+        gesture = lastGestureContext = vision.gesture;
+        fusionRecord = {window:gesture.window,candidates:OBSERVED_GESTURES,gesture,enteredPrompt:true};
+      }
       const locateCup=/杯/.test(playerText);
       const continuing=!cupControl.active && fusionOn && !gesture && !line.actions.length && !line.cupAction &&
         sceneReader.continuing(perception?.entities.find(e=>e.id==='player_1'));
@@ -838,7 +900,7 @@ async function main() {
         if(signal==='pause')cupControl.pause();
         if(signal==='ready')cupControl.resume();
       }
-      if(!playerText){
+      if(!playerText && !(line.visualTurn && (vision?.face || gesture?.certainty === "observed"))){
         // 纯动作只做感知，不制造对白、听觉事件或模型请求。
         const hand=assessHand('',gesture,presence,world);
         showReading(world,hand && resolveHand(hand,'mock'));
@@ -874,7 +936,7 @@ async function main() {
       let seamMs = null;
       /** 这一回合最终由谁产出。**不能**闭包引用 `result` —— onPartial 在
        *  `await brain.think` 返回之前就跑，那时 `result` 还在 TDZ 里。 */
-      let sourceKind = null;
+      let sourceKind = null, failureKind = null;
 
       /* 状态栏统一从这里写。
        * 以前是两处各写各的（onStart 写「首声」、同步代码写「LLM」），先后不定；
@@ -888,7 +950,7 @@ async function main() {
         if (planMs != null) parts.push(`${sourceKind === 'mock' ? '规则' : 'LLM'} ${planMs} ms`);
         if (!parts.length) return; // mock 首次出声前没有可报的，别把「思考中…」冲掉
         const isFallback = sourceKind === 'fallback';
-        ui.setBrainStatus(parts.join(' · ') + (isFallback ? '（退回安全计划）' : ''), isFallback);
+        ui.setBrainStatus(parts.join(' · ') + (isFallback ? (failureKind==='timeout'?'（对话 API 超时）':failureKind==='network'?'（对话 API 请求失败）':'（回复格式异常）') : ''), isFallback);
       };
 
       /* 说这句真话 —— 早播与正常两路共用这一处。
@@ -899,19 +961,23 @@ async function main() {
        *   - **口型时间原点**：lipsync.begin 以出声时刻为 0，边界事件才对得上。
        *     若以 speak() 调用时刻为原点，整句口型会提前几十到几百毫秒。
        */
-      const speakLine = (text, prosody, early, mind, behavior) => {
-        tts.speak(text, prosody, {
+      let deferred = null;
+      const speakLine = (text, prosody, early, mind, behavior, atSound) => {
+        if (!tts.enabled || !text || !tts.supported) directorIK.start();
+        if (!tts.enabled) beats.speak(text);
+        return tts.speak(text, prosody, {
           queue: true,
           onStart: () => {
             if (!turns.isCurrent(myTurn)) return;
             const at = performance.now();
+
             if (firstSoundMs == null) {
               firstSoundMs = Math.round(at - submitAt);
               console.log('[p4] 首次出声', firstSoundMs, early ? 'ms（流式早播）' : 'ms');
             }
             seamMs = filler.stats.seamAt(at);
             if (seamMs != null) console.log('[p4] 衔接', seamMs, 'ms（垫音尾 → 真话首声）');
-            lipsync.begin(text, at);
+            atSound?.(); directorIK.start(); lipsync.begin(text, at);
             if (early) leadIn.begin(text, prosody, at, mind, behavior);
             reportStatus();
           },
@@ -961,8 +1027,11 @@ async function main() {
 
       const previous = behaviorPlayer.last;
       const result = await brain.think(playerText, {
+        localCommands:true, requestBudgetMs:12000,
+        bodyContext:embrace.context(canSeePlayer()) + ' 当前座椅：'+(furniture.seated?'自己已坐下':world.objects.some(o=>o.type==='chair')?'看见椅子':'视野内未确认，可转身寻找')+'。可在 utterance.body 单独给出 {who:"scene",target:"chair",action:"sit"}，action 可为 sit、walk、stand、find。姿态用 who=scene、target=posture，action 选 crouch 保持蹲下、half 半蹲、squat 蹲起或 stand 站起。',
+        visibleExpression: vision?.face,
         isCurrent: () => turns.isCurrent(myTurn),
-        behavior: { invitation,waiting,scene:{...behaviorScene(),world,exchange:{ready:cupControl.ready()}}, liveObjects:()=>senseWorld(null,locateCup).objects, mood, last:previous && (previous.chosen + '/' + previous.stage) },
+        behavior: { invitation,waiting,scene:{...behaviorScene(),world,exchange:{holder:intentScene.holder,ready:cupControl.ready() && !room.seated,allowSpeech:playerAvatar.visible && presence?.seen!==false,issue:room.seated?'请先站起来接杯子。':navigation.issue()}}, liveObjects:()=>senseWorld(null,locateCup).objects, mood, last:previous && (previous.chosen + '/' + previous.stage) },
         gesture,
         presence,
         onInterpret: cue => {
@@ -977,6 +1046,12 @@ async function main() {
         onPartial: (p) => {
           // 早播是"外部效果"：过期回合不许再往 TTS 里送字
           if (!turns.isCurrent(myTurn)) return;
+          if (embrace.relevant(p.body,p.execution)) {
+            deferred = p;
+            filler.markSpeechReady();
+            return;
+          }
+          directorIK.accept(p.body);
           utteranceAtMs = p.atMs;
           // 台词已就绪，记录垫音与正式发声之间的间隔。
           filler.markSpeechReady();
@@ -999,6 +1074,11 @@ async function main() {
       showReading(world,reading,result.behavior?.exchange);
       if(reading && fusionRecord) fusionRecord.meaning=gesture.meaning=reading.meaning;
       const plan = result.plan;
+      const sequence = !!deferred || (!result.utteranceLocked && embrace.relevant(result.body,result.execution));
+      if(sequence){
+        directorIK.reset();
+        plan.timeline=[];plan.body=[];
+      }else directorIK.accept(result.body);
       planMs = result.latencyMs;
 
       const { compiled, startAtMs } = leadIn.finish(plan);
@@ -1019,12 +1099,28 @@ async function main() {
       console.log('[p4] 垫音', filler.stats.count, '条（词表见 play/filler.js）');
       const prosody = plan.utterance?.prosody ?? {};
 
-      sourceKind = result.source;
+      if(line.visualTurn && result.failure)line.failed=true;
+      sourceKind = result.source; failureKind=result.failure;
       reportStatus();
 
       /* 流式早播过就不再开口。这里**不能**"再说一遍最终计划的台词" ——
        * 台词已经在 1.4 s 时出声了，现在再说一次就是同一句话说两遍。 */
-      if (result.utteranceLocked) {
+      if(sequence){
+        const current=()=>turns.isCurrent(myTurn);
+        const say=async (words,onSound)=>{
+          if(!current())return;
+          if(!words){onSound?.();return}
+          ui.showSpeech(words,plan.expression?.[0]?.emotion??'',words.length*260+2100);
+          if(!tts.enabled||!tts.supported)onSound?.();
+          await speakLine(words,prosody,false,null,null,onSound);
+        };
+        const outcome=await runSequence({execution:result.execution??deferred?.execution,
+          text:result.source==='mock'?'好。':plan.utterance?.text??'',source:result.source,valid:result.validation.ok&&!result.failure,
+          body:result.body??deferred?.body,controller:embrace,say,current});
+        if(!current())return;
+        embrace.record({acted:outcome.acted,second:outcome.second,waiting:outcome.wait});
+        if(outcome.wait)showNote('等待你的回答');
+      }else if (result.utteranceLocked) {
         if (result.source !== 'llm') {
           console.warn(
             `[stream] 台词已早播，但整包走了 ${result.source}，沿用已出口的那句：`,
@@ -1037,7 +1133,7 @@ async function main() {
 
       // 表情标签（给气泡显示）
       const emoLabel = plan.expression?.[0]?.emotion ?? '';
-      ui.showSpeech(
+      if (!sequence) ui.showSpeech(
         plan.utterance?.text ?? '',
         emoLabel,
         compiled.speechMs + 2600,
@@ -1240,7 +1336,7 @@ async function main() {
     onModeChange: (s) => {
       disableInitiative();
       brain.setMode(s.mode);
-      brain.setLLMConfig({ endpoint: s.endpoint, model: s.model, apiKey: s.apiKey });
+      brain.setLLMConfig({ endpoint: s.endpoint, model: s.model, apiKey: s.apiKey, sessionSignal:s.sessionSignal });
       ui.setBrainStatus(s.mode === 'mock' ? '规则大脑就绪' : s.local ? '本地配置已就绪' : '手动模式，请填写并保存');
     },
     onSaveSettings: () => {
@@ -1248,7 +1344,7 @@ async function main() {
       // 保存后立刻生效
       const s = ui.settings;
       brain.setMode(s.mode);
-      brain.setLLMConfig({ endpoint: s.endpoint, model: s.model, apiKey: s.apiKey });
+      brain.setLLMConfig({ endpoint: s.endpoint, model: s.model, apiKey: s.apiKey, sessionSignal:s.sessionSignal });
     },
     onDownloadLog: () => {
       recorder.download();
@@ -1285,6 +1381,7 @@ async function main() {
       ui.setBrainStatus('喊了一声 —— 看她有没有「听见」（看面板的 ♪）');
     },
     onProxyReset: () => {
+      room.reset();
       body.reset();
       ui.setBrainStatus('玩家回到出生点');
     },
@@ -1323,15 +1420,19 @@ async function main() {
 
   bindRehearsal({ motor:rig.motor, ui, player, tts, lipsync, director, busy: () => busy });
 
+  // The camera and semantic controls live in the outer window.
+  if (parent !== window) window.addEventListener('message', e => {
+    if (e.source !== parent || e.origin !== 'http://127.0.0.1:4180' || e.data?.type !== 'npc-panel') return;
+    if (['mock','api'].includes(e.data.page)) uiCtl.toggleDebug(e.data.page);
+  });
   /* ── 快捷键 ── */
   window.addEventListener('keydown', (e) => {
     // 输入框里按空格不算快捷键
     const inInput = document.activeElement === ui.el.input;
 
-    // 调试面板从 D 改成 F2：WASD 要拿来走路，D 早就不是空闲键了
-    if (e.key === 'F2') {
+    if (e.key === 'F2' || e.key === 'F3') {
       e.preventDefault();
-      uiCtl.toggleDebug();
+      if (!e.repeat) uiCtl.toggleDebug(e.key === 'F3' ? 'api' : 'mock');
       return;
     }
     if (e.isComposing || e.ctrlKey || e.metaKey) return;
@@ -1381,7 +1482,7 @@ async function main() {
     }
     if (e.key === 'r' || e.key === 'R') {
       if (inInput) return;
-      if (busy) interrupt.run('manual');
+      embrace.cancel(); furniture.cancel();if (busy) interrupt.run('manual');
       turns.invalidate();
       busy = false;
       roleplay.stop();
@@ -1391,7 +1492,7 @@ async function main() {
       npcWait.end('姿态复位');
       behaviorPlayer.stop('姿态复位');
       interactions.stop();
-      rig.reset();
+      furniture.reset();rig.reset();
       player.stop({ reset: true });
       arbiter.reset();
       ui.setBrainStatus('已复位姿态');
@@ -1440,9 +1541,10 @@ async function main() {
 
     /* ── 玩家代理：先走位 / 转身，门控才拿得到新的位置 ── */
     const typing = document.activeElement?.tagName === 'INPUT';
+    room.update(dt);furniture.update(dt);
     body.update(dt, {
-      enabled: !typing,
-      approach:playerCup.approach,
+      enabled: !typing && !room.seated,
+      approach:room.seated ? null : playerCup.approach || room.approach,
       // 转身用真实帧间隔（夹 0.25 防切标签跳变），移动平滑仍用夹过的 dt
       turnDt: Math.min(0.25, rawDt),
     });
@@ -1615,7 +1717,7 @@ async function main() {
        * crossedSince），不是"终于能动了"那一刻 —— 排队时间也是延迟。
        */
       if (reactionOn && !reactionFired) {
-        const prox = proximity.update({
+        const prox = proximity.update({allowClose:!furniture.phase&&!furniture.seated&&!embrace.phase && playerClosing(body,vrm.scene),
           now: inputT,
           seen: !!entry?.seen,
           distance: entry?.distance ?? null,
@@ -1691,16 +1793,17 @@ async function main() {
       // 她看的是人，不是镜头。取 body.pos（脚底）+ 脸高 —— 和门控探针同一个点，
       // 否则会出现「视线看脸、可见性判胸口」两套基准，调试时对不上号。
       playerAvatar.rig.getHeadWorld(gazeTarget);
+      if(furniture.phase==='walk')gazeTarget.copy(room.chair.localToWorld(new BodyMath.Vector3(0,.805,.21)));
 
       // 门控 → 头颈的意愿。用**上一帧**的感知结果（gate 在本帧稍后才跑），
       // 落后 80 ms；那点延迟远小于头颈自己 160 ms 的平滑，看不出来。
       const seenEntry = perception?.entities.find((e) => e.id === 'player_1') ?? null;
       const focusCup=intentScene.holder!=='none' && seenEntry?.seen && seenEntry.distance<=3.3;
-      const headWant = focusCup ? 1 : attentionGateOn ? attention.update(seenEntry, dt) : 1;
+      const headWant = furniture.phase==='scan'||furniture.phase==='lower' ? 0 : furniture.phase==='walk' ? .58 : focusCup ? 1 : attentionGateOn ? attention.update(seenEntry, dt) : 1;
 
       if (player.playing || busy) rig.reach.cancel(true);
       behaviorPlayer.update();
-      cupControl.update(dt);
+      cupControl.update(dt); embrace.update(dt);
       const w=npcWait.active;
       if(w){
         const job=cupControl.job;
@@ -1714,12 +1817,20 @@ async function main() {
             clear:playerAvatar.visible && seenEntry?.seen && seenEntry.visibility==='clear'});
         }
       }
+      const locked=interactions.active || rig.reach.active || cupControl.active ||
+          intentScene.holder==='npc' || !!npcWait.active || player.playing && player.state.source!=='dialogue';
+      const conversation=beats.mix(playback.gestureBones??{},dt,{
+        idle:idleOn && !tts.speaking, talking:false,
+        occupied:tts.speaking || !linked || interactions.active || rig.reach.active || cupControl.active ||
+          intentScene.holder==='npc' || !!npcWait.active || player.playing && player.state.source!=='dialogue'
+      });
+      vrm.bodyLocked=locked || !!embrace.phase; const act=acting.frame(dt,conversation,idleSample.bones,playback.expressions,locked || !!furniture.phase || !!embrace.phase || directorIK.active);
       interactions.apply({
         dt,
-        gestureBones: npcWait.mix(playback.gestureBones??{},dt),
-        idleBones: idleSample.bones,
+        gestureBones: npcWait.mix(act.bones,dt),
+        idleBones: act.drift,
         restHands: idleSample.restHands,
-        expressions: playback.expressions,
+        expressions: act.exp,
         blink: idleSample.blink,
         mouth,
         gaze: playback.gaze,
@@ -1809,7 +1920,7 @@ async function main() {
     sceneReader.continuing(!document.hidden && fusionOn && !interactions.active && !playerCup.active
       ?perception?.entities.find(e=>e.id==='player_1'):null);
     drawCupActions();
-    if(initiativeToggle.checked){initiative.update();syncNeed(initiative.snapshot().thirst);}
+    if(initiativeToggle.checked&&!embrace.waiting&&!furniture.seated&&!furniture.crouched&&!furniture.phase){initiative.update();syncNeed(initiative.snapshot().thirst);}
     interactions.draw();
     stage.render(dt);
 
@@ -1849,11 +1960,31 @@ async function main() {
   /* ── 自检：跑一遍 few-shot，确认词表和校验器没脱节 ── */
   runSelfCheck(rig);
 
+  function playerEntry() {
+    return perception?.entities?.find(e => e.id === 'player_1');
+  }
+
+  // 连续跟踪仅采本次入镜的新近骨骼。旧模型或后台页面不提供视觉输入。
+  function sampleLinkedVision() {
+    const now = performance.now() / 1000;
+    return sampleVision({
+      entry:playerEntry(), rendered:playerAvatar.visible && fusionOn && !document.hidden,
+      recognize:() => pipeline.observeWindow({
+        since:now - 1.5, until:now, now, gateFrame:perception, entityId:'player_1',
+        candidates:OBSERVED_GESTURES, epochs:new Set([liveEpoch()]),
+      }),
+      expression:key => playerAvatar.vrm.expressionManager?.getValue(key),
+    });
+  }
+
   if (linked) connectPlayer({
+    tracking:live, sample:sampleLinkedVision,
     demo,
-    ready: () => !document.hidden && !frozen && !busy && !player.playing && !tts.speaking &&
+    ready: () => !embrace.phase && !document.hidden && !frozen && !busy && !player.playing && !tts.speaking &&
       !playerGesture.playing && !playerCup.active && !interactions.active && !cupControl.active &&
-      !ui.el.input.value.trim() && brain.mode === 'mock',
+      !ui.el.input.value.trim() && (!demo || brain.mode === 'mock'),
+    responding: () => !!embrace.phase || busy || player.playing || tts.speaking,
+    mode: () => brain.mode,
     // 已结构化的输入不再交给语 C 解析器，括号里的原话不触发操作。
     play: sendLine,
   });
@@ -1862,7 +1993,7 @@ async function main() {
   window.__npc = {
     interactions,
     get behavior() { return structuredClone(behaviorPlayer.last); },
-    intentScene,playerCup,
+    intentScene,playerCup,room,
     get initiative(){return structuredClone(initiative.snapshot());},
     get waiting(){return npcWait.snapshot();},
     get lastWait(){return structuredClone(npcWait.last);},
@@ -1991,7 +2122,7 @@ async function main() {
       playerCup.cancel();
       npcWait.end('手动打断');
       behaviorPlayer.stop('手动打断');
-      return interrupt.run(reason);
+      embrace.cancel();return interrupt.run(reason);
     },
     /** 上一次被掐断的台词（peek，不取走；调试用） */
     cut() {

@@ -457,3 +457,14 @@ kbd {
 #player-link small:empty { display: none; }
 #player-link button:not([hidden]) { margin-top: 4px; background: #275993; color: white; }
 #player-link button:disabled { opacity: .6; }
+
+.debug [hidden] { display:none !important }
+.panel-nav { display:flex; gap:6px; position:sticky; top:-14px; z-index:2; padding:12px 0; margin:-14px 0 16px; background:#141821; border-bottom:1px solid var(--line) }
+.panel-nav button { flex:1; border:1px solid var(--line); background:#1d2330; color:#b7c4d6; padding:9px 4px; border-radius:7px; cursor:pointer }
+.panel-nav button[aria-pressed=true] { color:#e1efff; background:#203957; border-color:#4977a8 }
+.panel-nav #panel-close { flex:0 0 32px; font-size:16px }
+.panel-key { background:none; border:0; padding:0; color:inherit; font:inherit; cursor:pointer; pointer-events:auto }
+.panel-key:hover { color:var(--accent) }
+.api-note { line-height:1.75; color:#bfcee1; padding:12px; background:#1b2635; border-radius:9px; margin-top:16px }
+#mode-state { color:var(--good); flex:1 }
+#api-settings .row-actions { flex-wrap:wrap }

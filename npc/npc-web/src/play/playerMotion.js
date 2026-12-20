@@ -1,3 +1,5 @@
+import { live, liveEpoch, takeSample } from '../link/live.js';
+import {playerLegs} from './playerLegs.js';
 import { Vector3 } from 'three';
 import { createBody } from './body.js';
 import { createPlayerAvatar } from './playerAvatar.js';
@@ -9,11 +11,13 @@ import { sampleCompiled } from '../compile/compile.js';
 import { compilePlayerGesture, OBSERVED_GESTURES } from '../compile/playerGesture.js';
 import { featuresOfBones, prune, PHASES } from '../perceive/pose.js';
 
-export function createPlayerMotion({vrm, scene, npc}) {
-  const playerAvatar = createPlayerAvatar(vrm, {scene,lookAtRig:npc});
+export function createPlayerMotion({vrm, scene, npc, tintAmount}) {
+  const playerAvatar = createPlayerAvatar(vrm, {scene,lookAtRig:npc,tintAmount});
   const head = new Vector3();
   const currentHeight = () => playerAvatar.rig.getHeadWorld(head).y / PERCEPTION.focusRatio;
   const body = createBody({scene,height:currentHeight(),currentHeight});
+  const legs=playerLegs(vrm,body);
+  playerAvatar.rig.legs=legs;
   const playerGesture = createGestureInput();
   const observation = calibratePlayer(playerAvatar);
   const pipeline = createPipeline({templates:observation.templates});
@@ -22,6 +26,17 @@ export function createPlayerMotion({vrm, scene, npc}) {
   // 显示和发送对白共用 30Hz 采样进度。仅显示帧推进发丝等物理时钟。
   function advance(now, visible, dt, onMeasured) {
     const transform = {pos:body.pos,yaw:body.yaw};
+    if (live()) {
+      const epoch = liveEpoch();
+      playerAvatar.frame({...transform,now,dt:dt ?? 0,gestureBones:{},gestureEpoch:epoch});
+      if (takeSample()) {
+        playerAvatar.root.updateMatrixWorld(true);
+        pipeline.push(playerAvatar.visible ? observation.read() : {},now,epoch,visible);
+        onMeasured?.(visible,epoch,now);
+      }
+      lastEpoch = epoch;
+      return {epoch,active:true};
+    }
     const frame = playerGesture.advance(now,(bones,time,epoch)=>{
       observePlayerFrame(playerAvatar,observation,pipeline,{
         ...transform,now:time,dt:0,gestureBones:bones,gestureEpoch:epoch,

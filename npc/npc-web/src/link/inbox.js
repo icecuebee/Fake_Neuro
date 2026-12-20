@@ -55,7 +55,11 @@ export function createInbox() {
       for (const e of batch.events) {
         if (queue.length >= 16) break; // 暂停推进，余下的留给下一次拉取。
         if (e?.session !== session || !Number.isSafeInteger(e.id) || e.id <= after || e.id > batch.latest) continue;
-        const line = toPlayerLine(e);
+        // 未识别的纯动作也要确认单轮结束，不能让外层一直等待。
+        const once = e.oneShot === true && e.version === 1;
+        const line = toPlayerLine(e) ?? (once && e.kind === 'motion' && Array.isArray(e.actions)
+          ? {text:'', actions:[]} : null);
+        if (line && once) line.ticket = e.session + '/' + e.id;
         if (line) queue.push({ line, kind: e.kind, id: e.id });
         else skipped++;
         after = e.id;

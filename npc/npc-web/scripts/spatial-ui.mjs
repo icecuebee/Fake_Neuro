@@ -22,7 +22,9 @@ try{
   await page.locator('#boot.hide').waitFor({state:'attached',timeout:80000});
   if(!await page.locator('#debug.open').count())await page.keyboard.press('F2');
   await page.waitForTimeout(850);
+  await page.keyboard.press('F3');
   await el('brain-mode').selectOption('mock');
+  await page.keyboard.press('F2');
   await el('tts-toggle').uncheck();
   const holder=who==='npc'?'npc':'player';
   const fromStand=who==='stand' || who.startsWith('stand-');
@@ -83,7 +85,8 @@ try{
     await page.keyboard.up(key);
   };
   while(Date.now()-start<(who==='reverse'?155000:85000)){
-    await page.waitForTimeout(300);
+    // 换手后的收回按钮只短暂可用，避免截图阻塞而错过点击时机。
+    await page.waitForTimeout(who==='late' ? 65 : 300);
     const ui=await el('held-status').textContent(),status=await el('cup-status').textContent();
     if(finished && !ui.includes('正在返回') && !(await el('cup-space').textContent()).includes('正在返回')){
       if(who!=='reverse' || second)break;
@@ -92,7 +95,7 @@ try{
       continue;
     }
     if(!walk && Date.now()-start>22000)break;
-    if(!contact && /确认握稳|已换手/.test(ui)){contact=true;await capture('contact');}
+    if(!contact && /确认握稳|已换手/.test(ui) && who!=='late'){contact=true;await capture('contact');}
     if(last===ui+status)continue;
     const row={ms:Date.now()-start,ui,status};
     rows.push(row);last=ui+status;
@@ -113,6 +116,7 @@ try{
     if(!action && (who==='early' && ui==='递出' || who==='late' && ui.includes('已换手'))){
       action=ui+'时点击收回';
       await el('held-cancel').click({timeout:3000});
+      if (who==='late') await capture('contact');
     }
     if(who==='range' && /没有取杯|不启动交接/.test(status)){finished=true;continue;}
     if(who==='back' && /退开|离开原位置/.test(status)){finished=true;continue;}

@@ -25,6 +25,9 @@ function pickChineseVoice(preferFemale = true) {
   const zh = voices.filter((v) => /^zh(-|_)?/i.test(v.lang) || /chinese|中文|普通话/i.test(v.name));
   if (!zh.length) return null;
   if (preferFemale) {
+    const bright = zh.find(v=>/yaoyao|遥遥|瑶瑶/i.test(v.name) && v.localService)
+      ?? zh.find(v=>/huihui|慧慧|晓晓|xiaoxiao/i.test(v.name) && v.localService);
+    if(bright)return bright;
     const female = zh.find((v) => /female|女|Xiaoxiao|Yaoyao|Huihui|Tingting/i.test(v.name));
     if (female) return female;
   }
@@ -83,9 +86,9 @@ export function createTTS(opts = {}) {
       u.lang = voice?.lang ?? 'zh-CN';
 
       // 浏览器 rate 的可用范围比我们的 0.5~2 窄，夹一下
-      u.rate = Math.min(1.6, Math.max(0.6, prosody.rate ?? 1));
+      u.rate = Math.min(1.6, Math.max(0.6, (prosody.rate ?? 1)*1.06));
       // pitch_shift ∈ [-1,1] → 浏览器 pitch ∈ [0.4, 1.8]
-      u.pitch = Math.min(1.8, Math.max(0.4, 1 + (prosody.pitch_shift ?? 0) * 0.8));
+      u.pitch = Math.min(1.8, Math.max(0.4, 1.13 + (prosody.pitch_shift ?? 0) * 0.65));
       u.volume = Math.min(1, Math.max(0, prosody.volume ?? 0.95));
 
       let settled = false;

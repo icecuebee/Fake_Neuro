@@ -1,3 +1,4 @@
+import {bindConnection} from "./localConnection.js";
 import { describeGesture } from './brain/gestureContext.js';
 
 /**
@@ -48,7 +49,7 @@ export function saveSettings(s) {
 
 const $ = (id) => document.getElementById(id);
 
-export function createUI(profile = null, offlineOnly = false) {
+export function createUI(profile = null, offlineOnly = false, sessionAPI = false) {
   const el = {
     boot: $('boot'),
     bootTitle: $('boot')?.querySelector('.boot-title'),
@@ -95,8 +96,18 @@ export function createUI(profile = null, offlineOnly = false) {
   };
 
   let settings = offlineOnly
-    ? { mode: 'mock', tts: false, debug: false, endpoint: '', model: '', apiKey: '' }
+    ? { mode: 'mock', tts: sessionAPI, debug: false, endpoint: '', model: '', apiKey: '' }
     : loadSettings();
+  let session;
+  $('link-lock').hidden = !offlineOnly || sessionAPI;
+  $('api-toggle').hidden = offlineOnly && !sessionAPI;
+  if(sessionAPI){
+    el.brainMode.closest("label").hidden=true;
+    el.saveSettings.hidden=true;
+    el.llmEndpoint.placeholder="https://服务地址/v1";
+    el.llmKey.placeholder="输入本次联调使用的 API Key";
+  }
+  $('api-info').hidden = offlineOnly;
   if (offlineOnly) {
     el.brainMode.disabled = true;
     el.saveSettings.disabled = true;
@@ -108,20 +119,33 @@ export function createUI(profile = null, offlineOnly = false) {
   const automatic = profile && settings.mode !== 'mock' && settings.local !== false;
   el.brainMode.value = automatic ? 'local' : settings.mode === 'llm' && !settings.local ? 'llm' : 'mock';
   function displaySource() {
+    const mock = el.brainMode.value === 'mock';
+    $('mode-state').textContent = mock ? '当前使用 Mock · 离线规则' : '当前使用 API · 对话可能计费';
+    $('use-mock').hidden = mock;
     const local = el.brainMode.value === 'local';
-    $('manual-connection').hidden = el.brainMode.value !== 'llm';
+    $('manual-connection').hidden = !sessionAPI && el.brainMode.value !== 'llm';
+    $('api-toggle').textContent = mock ? '启动 API' : '暂停 API';
     for (const field of [el.llmEndpoint, el.llmModel, el.llmKey]) field.disabled = local;
     el.llmEndpoint.value = local ? profile.host : manual.endpoint;
     el.llmModel.value = local ? profile.model : manual.model;
     el.llmKey.value = local ? '' : manual.apiKey;
-    el.llmKey.placeholder = local ? '已加载 · 仅服务端使用' : 'sk-…';
-    $('llm-source').textContent = offlineOnly ? '联调仅使用离线规则，未加载个人配置' : local ? '已载入 .llm.local.json · ' + profile.model
+    if(!sessionAPI) el.llmKey.placeholder = local ? '已加载 · 仅服务端使用' : 'sk-…';
+    $('llm-source').textContent = sessionAPI ? '兼容 OpenAI 的接口。开启后会向所填服务发送对话、动作语义和上下文，可能计费。配置加密保存到当前浏览器。刷新后默认暂停。' : offlineOnly ? '联调仅使用离线规则，未加载个人配置' : local ? '已载入 .llm.local.json · ' + profile.model
       : profile ? '本地配置可用，可切换到 LLM（本地配置）' : '本地配置不可用，可使用规则或手动模式';
   }
   displaySource();
+  if(sessionAPI){
+    const status=document.createElement('div');
+    status.id='connection-storage';status.className='dim small';
+    const clear=document.createElement('button');
+    clear.id='forget-connection';clear.className='mini';clear.textContent='清除本机配置';
+    $('api-settings').append(status,clear);
+    void bindConnection([el.llmEndpoint,el.llmModel,el.llmKey],status,clear);
+  }
   el.ttsToggle.checked = settings.tts !== false;
   function showPanel(open) {
     if (!open && el.debug.contains(document.activeElement)) document.activeElement.blur();
+    el.debug.inert = !open;
     el.debug.classList.toggle('open', open);
     $('app').classList.toggle('panel-open', open);
     el.dock.classList.toggle('shifted', open);
@@ -133,7 +157,8 @@ export function createUI(profile = null, offlineOnly = false) {
     settings = {
       ...settings,
       local,
-      mode: offlineOnly ? 'mock' : local ? 'llm' : el.brainMode.value,
+      mode: sessionAPI ? (session ? 'llm':'mock') : offlineOnly ? 'mock' : local ? 'llm' : el.brainMode.value,
+      sessionSignal:session?.signal,
       endpoint: local ? LOCAL_ENDPOINT : el.llmEndpoint.value.trim(),
       model: local ? profile.model : el.llmModel.value.trim(),
       apiKey: local ? '' : el.llmKey.value.trim(),
@@ -474,6 +499,7 @@ export function createUI(profile = null, offlineOnly = false) {
   }
 
   function setBrainStatus(msg, isError = false) {
+    $('local-status').textContent = msg;
     el.brainStatus.textContent = msg;
     el.brainStatus.style.color = isError ? 'var(--bad)' : 'var(--dim)';
   }
@@ -530,6 +556,34 @@ export function createUI(profile = null, offlineOnly = false) {
       }
     });
 
+    function switchAPI(enable) {
+      if(sessionAPI){
+        if(enable){
+          try {
+            const url = new URL(el.llmEndpoint.value.trim());
+            if(url.username || url.password || url.search || url.hash ||
+               !(url.protocol==='https:' || (url.protocol==='http:' && ['127.0.0.1','localhost','[::1]'].includes(url.hostname))))throw Error();
+          } catch {setBrainStatus('填写 HTTPS 接口地址或本机 HTTP 地址',true);return;}
+          if(!el.llmModel.value.trim() || !el.llmKey.value.trim()){
+            setBrainStatus('请填写模型名和 API Key',true);return;
+          }
+          session=new AbortController();
+        } else { session?.abort(); session=null; }
+        manual.endpoint=el.llmEndpoint.value.trim();
+        manual.model=el.llmModel.value.trim();
+        manual.apiKey=el.llmKey.value.trim();
+        el.brainMode.value=enable?'llm':'mock';
+        displaySource();
+        for(const field of [el.llmEndpoint,el.llmModel,el.llmKey])field.disabled=enable;
+        $("forget-connection").disabled=enable;
+        onModeChange?.(readSettings());
+        setBrainStatus(enable?'API 已启用 · 等待请求':'API 已暂停 · 使用 Mock');
+        return;
+      }
+      el.brainMode.value=enable?'llm':'mock';
+      el.brainMode.dispatchEvent(new Event('change'));
+    }
+    $('api-toggle').onclick=()=>switchAPI(el.brainMode.value==='mock');
     el.brainMode.addEventListener('change', () => {
       if (!settings.local) {
         manual.endpoint = el.llmEndpoint.value;
@@ -610,12 +664,28 @@ export function createUI(profile = null, offlineOnly = false) {
       });
     }
 
+    let currentPage = 'mock';
+    const tabs = document.querySelectorAll('[data-page]');
+    function selectPage(page) {
+      const api = page === 'api';
+      currentPage = page;
+      $('mock-tools').hidden = api;
+      $('api-settings').hidden = !api;
+      tabs.forEach(tab => tab.setAttribute('aria-pressed', String(tab.dataset.page === page)));
+      el.debug.scrollTop = 0;
+    }
+    function toggleDebug(page = 'mock') {
+      const open = !el.debug.classList.contains('open') || currentPage !== page;
+      if (open) selectPage(page);
+      showPanel(open);
+      onToggleDebug?.(open);
+    }
+    selectPage('mock');
+    tabs.forEach(tab => tab.addEventListener('click', () => toggleDebug(tab.dataset.page)));
+    $('panel-close').onclick = () => toggleDebug(currentPage);
+    $('use-mock').onclick = () => switchAPI(false);
     return {
-      toggleDebug() {
-        const open = !el.debug.classList.contains('open');
-        showPanel(open);
-        onToggleDebug?.(open);
-      },
+      toggleDebug,
       /** 一键收起/展开感知可视化（线框 + 胶囊）。**不动玩家人形** ——
        * 收起之后画面里应该剩下两个人在互动，而不是又退回一个胶囊 */
       togglePerception() {

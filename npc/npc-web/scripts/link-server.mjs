@@ -36,7 +36,7 @@ function startMock(server) {
   };
 }
 
-export function playerLink({ demo = false } = {}) {
+export function playerLink({ demo = false, port = 4180 } = {}) {
   return {
     name: 'npc-local-input', apply: 'serve',
     configureServer(server) {
@@ -56,14 +56,15 @@ export function playerLink({ demo = false } = {}) {
         if (mock?.state === 'failed') return reply(503, { mock: 'failed' });
         if (mock?.state === 'starting') return reply(503, { mock: 'starting' });
         try {
-          const upstream = await fetch('http://127.0.0.1:4180/npc/v1' + req.url, {
+          const upstream = await fetch('http://127.0.0.1:'+port+'/npc/v1' + req.url, {
             redirect: 'error', signal: AbortSignal.timeout(2000),
           });
           if (!upstream.ok) return reply(502);
           const { version, session, oldest, latest, events } = await upstream.json();
-          // 过滤分析、描述及声学信息，浏览器只取得本阶段需要的字段。
-          const rows = events?.map(({ version, session, id, kind, utterance, actions }) =>
-            ({ version, session, id, kind, utterance, actions }));
+          // 只保留轮次标记。动作标签供玩家模型使用，不转发分析、推测或录音。
+          const rows = events?.map(({version,session,id,kind,utterance,actions,oneShot}) => ({
+            version,session,id,kind,utterance,actions, ...(oneShot === true ? {oneShot:true} : {})
+          }));
           reply(200, { version, session, oldest, latest, events: rows, mock: mock?.state });
         } catch { reply(503); }
       });

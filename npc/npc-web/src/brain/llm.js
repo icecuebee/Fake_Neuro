@@ -46,7 +46,7 @@ export function createLLM(cfg) {
       method: 'POST',
       headers: headersOf(),
       body: JSON.stringify(body),
-      signal,
+      signal: cfg.sessionSignal ? AbortSignal.any([cfg.sessionSignal, ...(signal ? [signal] : [])]) : signal,
     });
 
     if (!res.ok && jsonMode && (res.status === 400 || res.status === 422)) {
@@ -58,7 +58,7 @@ export function createLLM(cfg) {
         method: 'POST',
         headers: headersOf(),
         body: JSON.stringify(body),
-        signal,
+        signal: cfg.sessionSignal ? AbortSignal.any([cfg.sessionSignal, ...(signal ? [signal] : [])]) : signal,
       });
     }
 

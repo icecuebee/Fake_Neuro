@@ -4,7 +4,7 @@ import { HAND_INTENTS as meanings } from '../plan/behavior.js';
 
 const owners={free:'场景中',npc:'你手中',player:'玩家手中',stand:'台座上'};
 const ranges={held:'已持有',within_arm:'在臂长内',outside_arm:'超出臂长',unknown:'距离未知'};
-const actions={track:'追踪',give:'递出',put_down:'放下',receive:'接取',pick_up:'拿起'};
+const actions={sit:'走近并坐下',track:'追踪',give:'递出',put_down:'放下',receive:'接取',pick_up:'拿起'};
 export function worldPrompt(world) {
   if(!world)return '';
   const objects=world.objects.map(o=>o.name+'在'+owners[o.holder]+'，'+ranges[o.range]+

@@ -76,6 +76,6 @@ export function createNpcApproach({rig,body,scene,occluder}){
       stance.reset();
     }
   }
-  return {issue,begin,movementIssue,step,finish,retreat,distance,get returning(){return returning;},
+  return {blocked,issue,begin,movementIssue,step,finish,retreat,distance,get returning(){return returning;},
     get waitingForPath(){return returning && waitingForPath;},clear:()=>!wall(root.position,body.pos)};
 }

@@ -1,0 +1,62 @@
+"""Run the native NPC and dev-player's original capture server without its NPC overlay."""
+import argparse
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import time
+from urllib.request import urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
+WEB = ROOT / 'npc' / 'npc-web'
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--player', type=Path, default=os.environ.get('NPC_PLAYER_ROOT', ROOT))
+    parser.add_argument('--camera', action='store_true')
+    parser.add_argument('--test', action='store_true')
+    args = parser.parse_args()
+    player = args.player.resolve()
+    launcher = player / 'tools/live-preview.py'
+    if not launcher.is_file():
+        sys.exit('需要 dev-player 工作树。请把玩家仓库目录拖到 start-joint.cmd 上，或用 --player 指定。')
+    (player / '.tmp').mkdir(exist_ok=True)
+    os.environ['NPC_PLAYER_ROOT'] = str(player)
+    for folder in (WEB, player / 'avatar-mocap'):
+        if not (folder / 'node_modules/vite/dist/node/index.js').is_file():
+            subprocess.run(['npm.cmd' if os.name == 'nt' else 'npm', 'ci', '--no-audit', '--no-fund'],
+                           cwd=folder, check=True)
+    subprocess.run(['node', 'scripts/prepare-avatar.mjs'], cwd=WEB, check=True)
+    with subprocess.Popen(['node', 'scripts/joint-server.mjs'], cwd=WEB) as npc:
+        try:
+            for _ in range(100):
+                if npc.poll() is not None:
+                    sys.exit('NPC 启动失败，请检查 5178 端口。')
+                try:
+                    with urlopen('http://127.0.0.1:5178/__native_ready', timeout=.5) as r:
+                        if r.read(32) == b'native-v1':
+                            break
+                except OSError:
+                    pass
+                time.sleep(.2)
+            else:
+                sys.exit('NPC 启动超时。')
+            # Call only the player-side entry point. joint_session() would restore the old NPC.
+            sys.argv = [str(launcher), '--joint']
+            if not args.camera:
+                sys.argv.append('--voice-only')
+            if args.test:
+                sys.argv.append('--test')
+            return runpy.run_path(str(launcher))['main']()
+        finally:
+            if npc.poll() is None:
+                npc.terminate()
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        pass

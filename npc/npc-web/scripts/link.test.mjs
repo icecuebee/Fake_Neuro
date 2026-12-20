@@ -72,3 +72,82 @@ test('缓存缺口、未知事件与队列容量', () => {
   while (box.pending) ids.push(box.take().id);
   assert.deepEqual(ids, Array.from({length:19},(_,i)=>i+7));
 });
+
+test('real HTTP forwarding preserves voice and motion round tickets, excludes recordings',async t=>{
+  const {createServer}=await import('node:http');
+  const {once}=await import('node:events');
+  const {playerLink}=await import('./link-server.mjs');
+  const serve=async handler=>{
+    const s=createServer(handler);
+    s.listen(0,'127.0.0.1');await once(s,'listening');
+    t.after(()=>s.close());
+    return s.address().port;
+  };
+  const upstream=await serve((req,res)=>{
+    const events=[1,2].map(id=>({...event(id),oneShot:true,kind:id===1?'voice':'motion',
+      utterance:id===1?'你好':'',actions:['鼓腮'],
+      analysis:{interpretation:'可能在开玩笑',timeline:['private']}}));
+    res.end(JSON.stringify({version:1,session:'a',latest:2,oldest:1,events}));
+  });
+  let route;
+  playerLink({port:upstream}).configureServer({middlewares:{use(_,handler){route=handler}}});
+  const proxy=await serve(route);
+  const inbox=createInbox();
+  inbox.ingest({version:1,session:'a',oldest:1,latest:0});
+  const response=await fetch('http://127.0.0.1:'+proxy+'/events?after=0',
+    {headers:{'sec-fetch-site':'same-origin','x-npc-link':'v1'}});
+  assert.equal(response.status,200);
+  const batch=await response.json();
+  assert.equal(batch.events[0].analysis,undefined);
+  inbox.ingest(batch);
+  assert.equal(inbox.take().line.ticket,'a/1');
+  assert.equal(inbox.take().line.ticket,'a/2');
+  assert.equal(inbox.pending,0);
+});
+
+import { linkedInput, sampleVision } from '../src/link/vision.js';
+
+test('视野外、遮挡、余光和模型隐藏都不能泄露动作或表情，仍能听见原话', () => {
+  for (const visibility of ['out_of_fov','occluded','partial','peripheral','clear']) {
+    const sample = () => sampleVision({
+      entry:{visibility,seen:true}, rendered:visibility !== 'clear',
+      recognize:assert.fail, expression:assert.fail,
+    });
+    const external = {text:'',actions:[],visualTurn:true,observation:'挥手。推测：打招呼'};
+    assert.equal(linkedInput(external,true,sample),null);
+    const spoken = linkedInput({...external,text:'你好',ticket:'a/1'},true,sample);
+    assert.equal(spoken.text,'你好');
+    assert.equal(spoken.vision,null);
+    assert.doesNotMatch(JSON.stringify(spoken),/挥手|打招呼/);
+  }
+});
+
+test('只采信可见模型的清晰动作，未知动作、跟踪过期与外部推测不补全', () => {
+  const entry = {seen:true,visibility:'clear',visibleBones:['head']};
+  const line = {text:'',actions:[],visualTurn:true,observation:'挥手'};
+  const measured = {reason:'ok',certainty:'observed',sequence:['nod']};
+  const read = (gesture,smile = 0) => () => sampleVision({
+    entry, rendered:true, recognize:()=>gesture, expression:key=>key==='happy'?smile:0,
+  });
+  assert.equal(linkedInput(line,false,assert.fail),null);
+  assert.equal(linkedInput(line,true,read({...measured,certainty:'glimpsed'})),null);
+  const input = linkedInput(line,true,read(measured,.8));
+  assert.deepEqual(input.vision.gesture.sequence,['nod']);
+  assert.equal(input.vision.face,'露出笑容');
+  entry.visibleBones = ['leftHand'];
+  assert.equal(linkedInput(line,true,read(null,.9)),null);
+  assert.doesNotMatch(JSON.stringify(input),/挥手/);
+});
+
+test('单轮语音只保留文字和确认标记，动作供离线模型播放，实时跟踪不重复播放', () => {
+  const box=createInbox();
+  box.ingest(batch(0));
+  const data=batch(1,[1]);
+  Object.assign(data.events[0],{kind:'voice',oneShot:true});
+  box.ingest(data);
+  const {line}=box.take();
+  assert.equal(line.ticket,'a/1');
+  assert.equal(line.actions[0].token,'wave');
+  assert.doesNotMatch(JSON.stringify(line),/不要使用|微笑|推测/);
+  assert.equal(linkedInput(line,true,()=>null).actions.length,0);
+});

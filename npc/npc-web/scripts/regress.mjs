@@ -65,7 +65,7 @@ const STEPS = [
   { name: 'agency:check', group:'fast', expect:132, re: /(\d+)\s*项通过/, why:'自主意愿 / 关系与拒绝记忆 / 恢复与撤回' },
   { name: 'waiting:check', group:'fast', expect:101, re: /(\d+)\s*项通过/, why:'共享持续姿态 / NPC 等待与撤回 / 流式决策' },
   { name: 'player-cup:check', group:'fast', expect:69, re: /(\d+)\s*项通过/, why:'玩家持续伸手 / 跨句持杯 / 台座取放与撤回' },
-  { name: 'pickup:check', group:'fast', expect:105, re: /(\d+)\s*项通过/, why:'台座取杯 / 流式承诺 / 目标复核 / 取杯撤回' },
+  { name: 'pickup:check', group:'fast', expect:125, re: /(\d+)\s*项通过/, why:'台座取杯 / 流式承诺 / 目标复核 / 取杯撤回' },
   { name: 'cup:check', group:'fast', expect:96, re: /(\d+)\s*项通过/, why:'杯子交接选择 / 手持姿态 / 流式复核' },
   { name: 'hand:check', group:'fast', expect:98, re: /(\d+)\s*项通过/, why:'伸手意图 / 持有关系 / 缺失与拒绝 / 流式复核' },
   { name: 'continuity:check', group: 'fast', expect: 59, re: /(\d+)\s*项通过/, why: '心理延续 / 强度变化 / 打断 / 行为约束' },

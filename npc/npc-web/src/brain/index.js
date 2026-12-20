@@ -1,3 +1,8 @@
+import { guide } from '../motion/body-director.mjs';
+import { interactionGuide } from '../motion/interaction-plan.mjs';
+import { orderGuide } from '../motion/turn-order.mjs';
+const motionGuide = ['' , guide, interactionGuide, orderGuide].join('\n');
+import {passRequest} from './standPickup.js';
 /**
  * 大脑调度层
  *
@@ -15,7 +20,7 @@ import { validatePlan } from '../plan/validate.js';
 import { LIMITS } from '../plan/schema.js';
 import { propose } from './initiative.js';
 import { agencyPrompt } from './cupAgency.js';
-import { cupContext, cupPrompt, decideCup } from './cupDecision.js';
+import { verbalRequest, cupContext, cupPrompt, decideCup } from './cupDecision.js';
 import { assessHand, resolveHand, handCue, handPrompt, guardSpeech } from './handIntent.js';
 import { buildSystemPrompt, buildUserMessage } from './prompt.js';
 import { createMemory } from './memory.js';
@@ -131,8 +136,13 @@ export function createBrain(opts) {
    */
   async function think(playerText, opts = {}) {
     const t0 = performance.now();
+    const requestSignal=()=>AbortSignal.timeout(opts.requestBudgetMs
+      ? Math.max(1,Math.ceil(opts.requestBudgetMs-(performance.now()-t0)))
+      : (llmConfig?.timeoutMs ?? 30_000));
     turnCounter += 1;
     const turnId = turnCounter;
+    const routeCup=opts.localCommands===true && passRequest(playerText) &&
+      !!opts.behavior?.scene?.exchange;
     const gesture = opts.gesture ?? null;
     const presence = opts.presence ?? null;
     const previous = mem.snapshot(mem.now()).turns.at(-1);
@@ -145,7 +155,8 @@ export function createBrain(opts) {
       hand.ask=hand.local==='request';
       hand.give=hand.local==='offer';
     }
-    const cup=hand && cupContext(playerText,hand,opts.behavior.scene);
+    const cup=hand ? cupContext(playerText,hand,opts.behavior.scene)
+      : verbalRequest(playerText,opts.behavior?.scene,gesture);
     const agency=mem.cupHistory?.assess(playerText,cup,opts.behavior?.mood);
     if(cup)cup.agency=agency;
     const cue = hand ? (mode==='mock' || !llm ? handCue(resolveHand(hand,'mock'),opts.behavior.mood) : null)
@@ -187,8 +198,16 @@ export function createBrain(opts) {
           }
         }
       }
+      if(cup?.verbal){
+        const live=opts.behavior.liveObjects?.() ?? opts.behavior.scene.world.objects;
+        const target=live.find(o=>o.id===cup.cup.id && o.holder==='npc')?.id;
+        const exchangeChoice=decideCup(cup,{chosen:'request',target},source,exchange,context.mood,line,motive);
+        choice.exchange=exchangeChoice;
+        if(exchangeChoice.line)choice.boundaryLine=exchangeChoice.line;
+        if(exchangeChoice.chosen==='transfer')choice.chosen='none';
+      }
       decideWaiting(choice,waiting,source,waitAction,line);
-      if(!hand)resolvePickup(choice,source,playerText,line,opts.behavior.liveObjects);
+      if(!hand && !cup?.verbal)resolvePickup(choice,source,playerText,line,opts.behavior.liveObjects);
       return choice;
     };
     const safeChoice = context ? { ...decide('none','fallback'), reason:'模型请求或解析失败' } : null;
@@ -230,10 +249,19 @@ export function createBrain(opts) {
       opts.stream ?? (llmConfig?.stream !== false);
 
     /* ── mock ── */
-    if (mode === 'mock' || !llm) {
+    if (routeCup || mode === 'mock' || !llm) {
       if (mode === 'llm' && !llm) status('LLM 未配置，已回退到规则大脑');
-      const r = await mockBrain.think(playerText, turnId, gesture, presence, cue);
+      const r = await mockBrain.think(playerText, turnId, gesture, presence, cue, routeCup);
       const behavior = context ? decide(localChoice(context, playerText, cue), 'mock') : null;
+      if(routeCup && behavior && !behavior.exchange){
+        if(behavior.pickup){
+          behavior.pickup.passAfter=true;
+          behavior.boundaryLine='好，我去拿杯子，再递给你。';
+        }else if(!behavior.boundaryLine){
+          behavior.boundaryLine=opts.behavior.scene.exchange.holder==='player'
+            ?'杯子已经在你手上啦。':'我还没看清杯子的位置，先确认一下吧。';
+        }
+      }
       const v = preparePlan(r.plan, behavior);
       if(current() && v.ok){rememberDecision(behavior);remember(playerText,v);}
       return {
@@ -263,9 +291,10 @@ export function createBrain(opts) {
       interrupted,
     });
     const messages = [
-      { role: 'system', content: system },
+      { role: 'system', content: system + (opts.bodyContext ? motionGuide : '') + (opts.bodyContext ? '\n'+opts.bodyContext : '') },
       // 台词、方位、动作在同一条 user 消息里，才算「同一轮一起理解」
-      { role: 'user', content: buildUserMessage(playerText, turnId, gesture, presence, cue) },
+      { role: 'user', content: buildUserMessage(playerText, turnId, gesture, presence, cue)
+        + (opts.visibleExpression ? '\n视野中玩家模型的面部变化：'+opts.visibleExpression : '') },
     ];
 
     let lastRaw = '';
@@ -303,7 +332,7 @@ export function createBrain(opts) {
           timings.streamed = true;
           const r = await llm.requestStream(messages, {
             jsonMode: true,
-            signal: AbortSignal.timeout(llmConfig?.timeoutMs ?? 30_000),
+            signal: requestSignal(),
             onDelta: (delta) => {
               if (timings.firstDeltaMs == null) {
                 timings.firstDeltaMs = Math.round(performance.now() - t0);
@@ -327,7 +356,7 @@ export function createBrain(opts) {
                   spoken = { ...(lockedChoice ? { behavior:lockedChoice.chosen } : {}), text, prosody: ev.prosody ?? {}, ...(mind ? { mind } : {}) };
                   status('台词已出，等动作…');
                   try {
-                    onPartial?.({ ...spoken, atMs: timings.utteranceMs });
+                    onPartial?.({ ...spoken, body:reader.utterance?.body, execution:reader.utterance?.execution, atMs: timings.utteranceMs });
                     if(onPartial && lockedChoice?.exchange?.chosen==='refuse')rememberDecision(lockedChoice);
                   } catch (e) {
                     // 上层回调炸了不能把这一回合带下水
@@ -354,7 +383,7 @@ export function createBrain(opts) {
           const r = await llm.request(messages, {
             jsonMode: true,
             // 默认 30 s：比"正常最慢"留足余量，又不会让一整场演示卡在一个挂起连接上
-            signal: AbortSignal.timeout(llmConfig?.timeoutMs ?? 30_000),
+            signal: requestSignal(),
           });
           content = r.content;
           usage = r.usage ?? usage;
@@ -404,8 +433,7 @@ export function createBrain(opts) {
       if (v.ok) {
         if(current()){rememberDecision(behavior);remember(playerText,v,spoken);}
         return {
-          plan: lockUtterance(v.plan, spoken), behavior,
-          raw: content,
+          plan: lockUtterance(v.plan, spoken), behavior, body:parsed?.utterance?.body, execution:parsed?.utterance?.execution, raw: content,
           validation: lastValidation,
           repaired: attempt > 0,
           latencyMs: Math.round(performance.now() - t0),

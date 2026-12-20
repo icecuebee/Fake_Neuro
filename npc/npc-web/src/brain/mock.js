@@ -366,7 +366,7 @@ function round(v) {
  * @param {object|null} [presence] 此刻的方位与可见性（perceive/presence.js）。
  *        不传 / null 时 reactToPresence() 原样返回，行为与加它之前完全一致。
  */
-export async function think(playerText, turnId, gesture, presence, cue) {
+export async function think(playerText, turnId, gesture, presence, cue, immediate=false) {
   const t0 = performance.now();
 
   const rule = RULES.find((r) => r.match.test(playerText));
@@ -405,7 +405,7 @@ export async function think(playerText, turnId, gesture, presence, cue) {
   }
 
   // 模拟一点思考延迟，让 UI 时序更接近真实
-  await new Promise((r) => setTimeout(r, 180 + Math.random() * 220));
+  if(!immediate)await new Promise((r) => setTimeout(r, 180 + Math.random() * 220));
 
   return {
     raw: JSON.stringify(plan),

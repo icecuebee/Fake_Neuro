@@ -11,3 +11,11 @@ if (!existsSync(target)) {
   copyFileSync(sample, target, constants.COPYFILE_EXCL);
   console.log('已从本仓库复制默认角色到 public/avatar.vrm，仅在本机使用。');
 }
+
+const playerFile = new URL('../public/player-preview.vrm',import.meta.url);
+const previewFile = new URL('../../../avatar-mocap/src/assets/models/3859814441197244330.vrm',import.meta.url);
+if (!existsSync(playerFile)) copyFileSync(previewFile,playerFile,constants.COPYFILE_EXCL);
+
+// 场景互动以交接使用的两具角色为基准，不替换独立模式的本机角色。
+const jointNpc = new URL('../public/npc-preview.vrm',import.meta.url);
+if (!existsSync(jointNpc)) copyFileSync(sample,jointNpc,constants.COPYFILE_EXCL);

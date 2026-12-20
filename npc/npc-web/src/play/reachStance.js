@@ -1,3 +1,5 @@
+import { walkingFeet, steer } from '../motion/room-motion.mjs';
+import * as GaitMath from "three";
 import { MathUtils, Quaternion, Vector3 } from 'three';
 import { supportArm } from './posture.js';
 import { distributeReach, hinge } from './reachAllocation.js';
@@ -47,6 +49,7 @@ export function createReachStance(rig) {
   const pelvis = hips?.position.clone(), upright = hips?.quaternion.clone();
   const scale = hips?.parent.getWorldScale(new Vector3()).y || 1;
   const offset = new Vector3();
+  const walkCycle=walkingFeet(GaitMath,legs,home,turn);
   const stride=createTravel(0.14), posture=createTravel(0.16);
   const request=new Vector3(), angles=new Vector3();
   let aligned=true;
@@ -104,7 +107,7 @@ export function createReachStance(rig) {
     managed=false;
     if (supported) restoreLegs();
     offset.setScalar(0);
-    stride.reset(); posture.reset();
+    walkCycle.reset();stride.reset(); posture.reset();
     request.setScalar(0); angles.setScalar(0); aligned=true;
     yaw = pitch = drop = next = 0;
     step = null;
@@ -151,7 +154,7 @@ export function createReachStance(rig) {
     const delta = walk ? horizontal(walk.point.clone().sub(home)) :
       direction.multiplyScalar(Math.max(distance - standOff,0)).add(lateral).clampLength(0,0.76);
     const before = offset.clone();
-    const arrived=stride.advance(offset,delta,dt,walk ? Math.min(0.76,length*0.9) : 0.53);
+    const arrived=walk?.speed===0 ? false : stride.advance(offset,delta,dt,walk ? Math.min(0.76,length*0.9)*(walk.speed??1) : 0.53);
     // 遇阻时同时清除剩余位移，解除遮挡后重新起步。
     if (obstacle?.(home.clone().add(offset), home.clone().add(before))) {
       offset.copy(before);
@@ -165,7 +168,14 @@ export function createReachStance(rig) {
     frame.right.copy(right).applyQuaternion(q);
 
     // 根据即将到达的位置落脚，补偿摆腿期间的身体位移。只预判已获准的移动。
-    if (!step) {
+    let shift;
+    if(walk){
+      const gait=walkCycle.advance(dt,offset,before,yaw,goalYaw,delta,arrived,frame,obstacle);
+      step=gait.swing;shift=gait.shift;
+    }else{
+      if(step?.start)step=null;
+      walkCycle.reset();
+          if (!step) {
       const landing = offset.clone();
       if (!offset.equals(before)) {
         landing.add(delta.clone().sub(offset).clampLength(0,0.095));
@@ -189,7 +199,7 @@ export function createReachStance(rig) {
         next=1-i;
       }
     }
-    const shift = new Vector3();
+    shift = new Vector3();
     if (step) {
       step.elapsed += dt;
       const k=Math.min(1,step.elapsed/0.24);
@@ -206,6 +216,7 @@ export function createReachStance(rig) {
       shift.addScaledVector(frame.forward,MathUtils.clamp(toward.dot(frame.forward)*0.14,-length*0.024,length*0.024)*load);
       if (k>=1) step=null;
     }
+    }
     // 单手伸向物体时同侧髋部略前送，双手搬物时髋部后坐。
     if (target) shift.addScaledVector(frame.right,sign*length*0.012);
     // 持物期间用髋部平衡身体前方的负载。双手托盒比单手拿杯需要更多后坐。
@@ -217,7 +228,9 @@ export function createReachStance(rig) {
   }
   // 走到交接站位时，保留每一步的落脚、支撑脚和重心转移。站定后才让手臂接管。
   function walkTo(point,heading,dt,obstacle){
-    return update(null,dt,'both',obstacle,null,0,{point,yaw:heading});
+    const path=steer(root,point,heading,yaw,front);
+    const arrived=update(null,dt,'both',obstacle,null,0,path);
+    return !path.travel && arrived;
   }
   // 双人接触的站位由计划确定，骨盆和膝盖适应高度，脚跟留在原地。
   function bend(amount,dt,coordinated=false,effort) {

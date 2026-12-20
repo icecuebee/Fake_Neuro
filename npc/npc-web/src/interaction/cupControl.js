@@ -78,7 +78,20 @@ export function createCupControl({body,scene,interactions,navigation,occupied,vi
       if(!pickup && (moving() || !clearPath()))return cancel(false,'接触时站位或通路改变，已停止');
       if(s.phase==='abort')return end('failed',s.reason);
       if(s.phase==='done' && s.elapsed>(pickup?1.35:0.45)){
-        if(scene.holder===job.to && s.count===1)return end('completed',pickup?'已从台座拿起杯子':'已交接');
+        if(scene.holder===job.to && s.count===1){
+          const pass=pickup && job.passAfter && job.target===scene.id && !body.movingByKey;
+          const target=job.target;
+          end('completed',pickup?'已从台座拿起杯子':'已交接');
+          if(pass && scene.holder==='npc' && scene.id===target){
+            job={source:'mock',chosen:'transfer',target,from:'npc',to:'player'};
+            navigation?.begin();
+            joined=auto.checked;
+            deadline=performance.now()+30000;
+            travelTime=adjusting=missing=0;resumable=false;
+            show('queued','已取杯，准备递给你','start');
+          }
+          return;
+        }
         return end('failed','持有状态不符');
       }
       if(job.phase!==s.phase){
