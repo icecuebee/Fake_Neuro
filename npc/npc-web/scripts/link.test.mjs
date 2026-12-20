@@ -1,4 +1,6 @@
 import test from 'node:test';
+import {Quaternion} from 'three';
+import {connectPose,restoreLive,applyLive,live,takeSample} from '../src/link/live.js';
 import assert from 'node:assert/strict';
 import { createInbox, toPlayerLine } from '../src/link/inbox.js';
 
@@ -150,4 +152,48 @@ test('单轮语音只保留文字和确认标记，动作供离线模型播放�
   assert.equal(line.actions[0].token,'wave');
   assert.doesNotMatch(JSON.stringify(line),/不要使用|微笑|推测/);
   assert.equal(linkedInput(line,true,()=>null).actions.length,0);
+});
+
+test('举手断帧、错帧和恢复，保留手动与抓握优先级',t=>{
+  let time=1000,receive;
+  t.mock.method(Date,'now',()=>time);
+  t.mock.method(globalThis,'setInterval',()=>0);
+  globalThis.parent={postMessage(){}};
+  globalThis.window={addEventListener:(type,handler)=>{if(type==='message')receive=handler;}};
+  t.after(()=>{delete globalThis.window;delete globalThis.parent;});
+  connectPose();
+  const node={quaternion:new Quaternion()};
+  const vrm={humanoid:{getNormalizedBoneNode:n=>n==='rightUpperArm'?node:null}};
+  const send=(dt,angle)=>{
+    time+=dt;
+    const bones=angle==null?{}:{leftUpperArm:[0,0,Math.sin(angle/2),Math.cos(angle/2)]};
+    receive({source:parent,origin:'http://127.0.0.1:4180',data:{type:'vrm-pose',at:time,bones,face:{}}});
+  };
+  const draw=(grip=false,manual=false)=>{
+    restoreLive(vrm);
+    applyLive(vrm,grip,manual);
+    return node.quaternion.angleTo(new Quaternion());
+  };
+  send(0,1.6);
+  assert(takeSample());
+  assert.equal(draw(true),0);
+  assert(Math.abs(draw()-1.6)<1e-6);
+  time+=530;
+  assert(!live()&&!takeSample());
+  assert(Math.abs(draw()-1.6)<1e-6);
+  assert.equal(draw(false,true),0);
+  send(10,1.6);
+  for(let i=0;i<20;i++){
+    send(25,i%2?1.6:0);
+    assert(Math.abs(draw()-1.6)<1e-6);
+  }
+  send(25,null);
+  assert(Math.abs(draw()-1.6)<1e-6);
+  for(let i=0;i<18;i++)send(25,0);
+  assert(draw()<.01);
+  send(500,1.6);
+  time+=900;
+  assert(Math.abs(draw()-.8)<1e-6);
+  time+=160;
+  assert.equal(draw(),0);
 });

@@ -393,7 +393,7 @@ export function createRig(vrm, opts = {}) {
     p.lowerBody?.apply(dt,p.lowerBody.seat || 0);
     if(vrm.embrace?.posing)vrm.embrace.pose();else vrm.bodyDirector?.frame(dt,reach?.active || vrm.bodyLocked);
     vrm.roomMotion?.apply(dt);
-    if (opts.playerControlled) applyLive(vrm,reach?.active);
+    if (opts.playerControlled) applyLive(vrm,reach?.active,Object.keys(gestureBones).length>0);
     vrm.update(dt); vrm.embrace?.measure();
     reach?.measure();
   }
