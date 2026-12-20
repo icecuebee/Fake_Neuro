@@ -36,11 +36,12 @@ function ArmReadout() {
       const reach = (side: "left" | "right") => {
         const arm = rig?.humanoid.getNormalizedBoneNode(`${side}UpperArm`);
         const hand = rig?.humanoid.getNormalizedBoneNode(`${side}Hand`);
-        if (!arm || !hand) return "—";
+        if (!arm || !hand || arm.userData.armTracking === "lost") return "未跟踪";
         const dz = hand.getWorldPosition(hand.position.clone()).z - arm.getWorldPosition(arm.position.clone()).z;
-        return Math.max(0, Math.round(100 * dz));
+        const cm = Math.max(0, Math.round(100 * dz));
+        return arm.userData.armTracking === "elbow" ? `约${cm}cm(看肘)` : `${cm}cm`;
       };
-      setLabel(`模型前伸 左 ${reach("left")} · 右 ${reach("right")} cm`);
+      setLabel(`模型前伸 左 ${reach("left")} · 右 ${reach("right")}`);
     }, 180);
     window.addEventListener("pose-sample", tick);
     window.addEventListener("mapped-player", mapped);
@@ -527,7 +528,7 @@ export const CameraWidget: React.FC<{fullPreview?:boolean}> = ({fullPreview=fals
             <option value="">浏览器默认摄像头</option>
             {devices.map(d => <option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}
           </select>
-          <span className="text-xs text-slate-200" role="status">{cameraName || "普通摄像头 · 直臂前伸估算 · 请让肩肘手腕入镜"}</span>
+          <span className="text-xs text-slate-200" role="status">{cameraName || "普通摄像头 · 直臂前伸估算 · 手腕出画时参考肘部"}</span>
           <button type="button" className="cursor-pointer rounded-lg bg-teal-700 px-4 py-2 text-sm text-white"
             onClick={() => { setCameraName(""); setStart(true); }}>开启普通摄像头</button>
         </div>

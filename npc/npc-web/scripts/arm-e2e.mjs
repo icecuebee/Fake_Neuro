@@ -76,8 +76,14 @@ try {
             for(const i of [0,1]){
               const sign=i?-1:1;
               for(const [id,t] of [[11,0],[13,.52],[15,1],[19,1.14]]){
-                p[id+i]=pt(sign*(.18+.5*t),-.48,-.12*t);
-                screen[id+i]=pt(.5+sign*(.1+.29*t*window.sweep),.32,-.12*t);
+                const width=window.span ?? .2;
+                const z=window.span ? .45 : .12;
+                p[id+i]=pt(sign*(.18+.5*t),-.48,-z*t);
+                screen[id+i]=pt(.5+sign*width*(.5+1.45*t*window.sweep),.32,-z*t);
+                if(window.span && id===15 && (screen[id+i].x<0 || screen[id+i].x>1)){
+                  p[id+i].visibility=.1;
+                  p[id+i].z=performance.now()%200<100?-.05:-.4;
+                }
               }
             }
           }
@@ -145,6 +151,20 @@ try {
       assert.ok(cm?.length===2 && cm.every((v,i)=>Math.abs(v-100*front[i])<3),meter);
       const out=await sweep(1);
       assert.ok(out.every((z,i)=>Math.abs(z-side[i])<.04));
+      // Move closer: shoulders fill 36% of the image. Wrist leaves the frame at ~.61.
+      const read=()=>page.locator('[data-arm-reach]').innerText();
+      await page.evaluate(()=>{window.span=.36;});
+      const clipped=await sweep(1);
+      assert.ok(clipped.every(z=>Math.abs(z)<.05));
+      assert.match(await read(),/看肘/);
+      const inside=await sweep(.60);
+      assert.ok(inside.every(z=>z>.1 && z<.30));
+      assert.doesNotMatch(await read(),/看肘|未跟踪/);
+      const forward=await sweep(.1);
+      assert.ok(forward.every(z=>z>.38));
+      await page.evaluate(()=>{window.span=.48;});
+      await sweep(1);
+      assert.match(await read(),/未跟踪/);
     } else {
       assert.equal(await page.locator('[data-arm-reach]').count(),0);
     }

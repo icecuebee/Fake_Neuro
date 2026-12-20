@@ -119,3 +119,40 @@ test('深度模式根本不访问单目平举补偿输入',()=>{
   const view={get points(){throw Error('读取了单目投影')}};
   assert.deepEqual(solveArm(p,'right',depth(.3),view),solveArm(p,'right',depth(.3)));
 });
+
+// A close camera can lose the wrist well before the elbow leaves the image.
+function nearEdge(f, dz=.45, width=.36) {
+  const {p,view}=sweep(f,dz);
+  for(const v of view.points) v.x=.5+(v.x-.5)*width/.2;
+  return {p,view};
+}
+test('侧平举出画时忽略跳动的手腕，肘也丢失时停止估计',()=>{
+  for(const side of ['left','right']){
+    const k=side==='left'?0:1;
+    for(const z of [.05,.42,.19,.53]){
+      const {p,view}=nearEdge(1,z);
+      p[15+k].visibility=.08;
+      const a=solveArm(p,side,null,view);
+      assert.ok(a?.elbowOnly && Math.abs(a.fore.z)<.08);
+      view.points[13+k].x=k?-0.01:1.01;
+      assert.equal(solveArm(p,side,null,view),null);
+    }
+  }
+});
+test('出入画面边缘时保持连续，入镜不等于前伸超过 30 cm',()=>{
+  const values=[];
+  for(let j=100;j>=10;j--){
+    const {p,view}=nearEdge(j/100);
+    const a=solveArm(p,'right',null,view);
+    const f=(a.fore.z+a.upper.z)/2;
+    if(values.length) assert.ok(Math.abs(f-values.at(-1))<.06,'edge jump: '+j);
+    values.push(f);
+  }
+  assert.ok(values[0]<.08 && values[40]<.66 && values.at(-1)>.92,JSON.stringify(values));
+});
+test('仅靠手腕深度偏大不能把明显的侧平举变成前伸',()=>{
+  const {p,view}=nearEdge(1,.55,.20);
+  const a=solveArm(p,'left',null,view);
+  assert.ok(a.upper.z<.14 && a.fore.z<.14);
+  assert.deepEqual(solveArm(p,'left',depth(.3),view),solveArm(p,'left',depth(.3)));
+});

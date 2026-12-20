@@ -441,6 +441,11 @@ export const VRMAvatar: React.FC<VRMAvatarProps> = ({ avatar, rotationY = 0, ...
           const targets = solveArm(world, imgSide, direction && forward
             ? { direction, meters: forward[imgSide] }
             : null, armView.current);
+          if (!depthMode) {
+            // 仅给本地预览标注跟踪状态，不把估算标签传给 NPC。
+            const arm = humanoid?.getNormalizedBoneNode(`${modelSide}UpperArm`);
+            if (arm) arm.userData.armTracking = !targets ? "lost" : targets.elbowOnly ? "elbow" : "wrist";
+          }
           if (!targets) continue;
           const { upper, fore, handAim } = targets;
           aim(`${modelSide}UpperArm` as VRMHumanBoneName, upper);
