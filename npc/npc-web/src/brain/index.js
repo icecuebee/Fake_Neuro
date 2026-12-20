@@ -136,9 +136,10 @@ export function createBrain(opts) {
    */
   async function think(playerText, opts = {}) {
     const t0 = performance.now();
-    const requestSignal=()=>AbortSignal.timeout(opts.requestBudgetMs
+    const deadline=()=>AbortSignal.timeout(opts.requestBudgetMs
       ? Math.max(1,Math.ceil(opts.requestBudgetMs-(performance.now()-t0)))
       : (llmConfig?.timeoutMs ?? 30_000));
+    const requestSignal=()=>opts.signal?AbortSignal.any([opts.signal,deadline()]):deadline();
     turnCounter += 1;
     const turnId = turnCounter;
     const routeCup=opts.localCommands===true && passRequest(playerText) &&
@@ -211,7 +212,8 @@ export function createBrain(opts) {
       return choice;
     };
     const safeChoice = context ? { ...decide('none','fallback'), reason:'模型请求或解析失败' } : null;
-    const current = () => opts.isCurrent?.() !== false;
+    // Peer lines are stored in the resident's attributed scene history, never as player turns.
+    const current = () => !opts.peerTurn && opts.isCurrent?.() !== false;
     // 已经说出口的拒绝要立即记下。后续即使被打断，也不能用半包应答授权交接。
     let recorded=false;
     function rememberDecision(behavior){
@@ -291,9 +293,11 @@ export function createBrain(opts) {
       interrupted,
     });
     const messages = [
-      { role: 'system', content: system + (opts.bodyContext ? motionGuide : '') + (opts.bodyContext ? '\n'+opts.bodyContext : '') },
+      { role: 'system', content: system + (opts.sceneContext?'\n'+opts.sceneContext:'') + (opts.bodyContext ? motionGuide : '') + (opts.bodyContext ? '\n'+opts.bodyContext : '') },
       // 台词、方位、动作在同一条 user 消息里，才算「同一轮一起理解」
-      { role: 'user', content: buildUserMessage(playerText, turnId, gesture, presence, cue)
+      { role: 'user', content: opts.peerTurn
+          ? 'turn_id 用 '+turnId+'。'+opts.peerTurn
+          : buildUserMessage(playerText, turnId, gesture, presence, cue)
         + (opts.visibleExpression ? '\n视野中玩家模型的面部变化：'+opts.visibleExpression : '') },
     ];
 

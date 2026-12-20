@@ -13,6 +13,7 @@
     "lounge": "node scripts/prepare-avatar.mjs && vite --host 127.0.0.1 --port 5186 --strictPort",
     "lounge:check": "node --test scripts/lounge.test.mjs",
     "lounge:e2e": "node scripts/prepare-avatar.mjs && node scripts/lounge-e2e.mjs",
+    "social:e2e": "node scripts/social-e2e.mjs",
     "demo": "node scripts/prepare-avatar.mjs && vite --mode npc-demo --open",
     "link": "node scripts/prepare-avatar.mjs && vite --mode npc-link --open",
     "joint": "node scripts/prepare-avatar.mjs && node scripts/joint-server.mjs",

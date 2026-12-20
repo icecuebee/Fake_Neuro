@@ -7,6 +7,7 @@ import runpy
 import subprocess
 import sys
 import time
+import threading
 from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +33,24 @@ def webcam_ready(player):
         return False
 
 
+def open_lounge(args):
+    mode = 'default' if args.webcam else 'realsense'
+    url = 'http://127.0.0.1:4180/?joint=1&safe=1&scene=lounge&cam=' + mode
+    if not args.webcam and not args.camera:
+        url += '&voiceOnly=1'
+    for _ in range(240):
+        try:
+            with urlopen('http://127.0.0.1:4180/npc/v1/health', timeout=1) as r:
+                if json.loads(r.read(4096)).get('version') == 1:
+                    show = runpy.run_path(str(ROOT / 'npc/start-lounge.py'))['show']
+                    show(url)
+                    return
+        except (OSError, ValueError):
+            pass
+        time.sleep(.5)
+    print('等待玩家服务超时，请检查 4180 端口。', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--player', type=Path, default=os.environ.get('NPC_PLAYER_ROOT', ROOT))
@@ -39,6 +58,7 @@ def main():
     camera.add_argument('--camera', action='store_true', help='RealSense RGB-D')
     camera.add_argument('--webcam', action='store_true', help='Browser webcam, without depth')
     parser.add_argument('--test', action='store_true')
+    parser.add_argument('--lounge', action='store_true', help='Multiplayer NPC scene')
     args = parser.parse_args()
     player = args.player.resolve()
     launcher = player / 'tools/live-preview.py'
@@ -46,6 +66,20 @@ def main():
         sys.exit('需要 dev-player 工作树。请把玩家仓库目录拖到 start-joint.cmd 上，或用 --player 指定。')
     if args.webcam and '--webcam' not in launcher.read_text(encoding='utf-8'):
         sys.exit('此玩家目录不支持普通摄像头同窗，请使用合并后的仓库目录。')
+    if args.lounge:
+        preview = player / 'avatar-mocap/dist-preview/assets'
+        reuse = not args.camera and not args.test and webcam_ready(player)
+        if (reuse or not args.webcam) and not any(
+                b'5178/lounge.html' in file.read_bytes() for file in preview.glob('index-*.js')):
+            app = player / 'avatar-mocap'
+            if not (app / 'node_modules/vite/dist/node/index.js').is_file():
+                subprocess.run(['npm.cmd' if os.name == 'nt' else 'npm', 'ci', '--no-audit', '--no-fund'],
+                               cwd=app, check=True)
+            subprocess.run(['node', 'tools/prepare-camera.mjs'], cwd=app, check=True)
+            subprocess.run(['node', 'handoff/build.mjs', '--preview'], cwd=app, check=True)
+        if reuse:
+            open_lounge(args)
+            return 0
     if args.webcam and not args.test and webcam_ready(player):
         print('已找到本项目的服务，正在打开普通摄像头专用窗口。')
         sys.argv = [str(launcher), '--joint', '--webcam']
@@ -78,9 +112,12 @@ def main():
                 sys.argv.append('--webcam')
             elif not args.camera:
                 sys.argv.append('--voice-only')
-            if args.test:
-                sys.argv.append('--test')
-            return runpy.run_path(str(launcher))['main']()
+            if args.test or args.lounge:
+                sys.argv.append('--test')  # suppress the original auto-open
+            entry = runpy.run_path(str(launcher))['main']
+            if args.lounge and not args.test:
+                threading.Thread(target=open_lounge, args=(args,), daemon=True).start()
+            return entry()
         finally:
             if npc.poll() is None:
                 npc.terminate()

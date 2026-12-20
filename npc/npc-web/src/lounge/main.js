@@ -1,4 +1,5 @@
 import base from './lounge.json';
+import {bindSocial} from './social.js';
 import studio from './studio.json';
 import {createWorld,variant} from './world.js';
 import {buildStage} from './stage.js';
@@ -9,7 +10,9 @@ const all=q=>[...document.querySelectorAll(q)];
 $('#reset').onclick=()=>location.reload();
 
 async function start(){
-  const alternate=new URLSearchParams(location.search).get('scene')==='studio';
+  const params=new URLSearchParams(location.search);
+  const joint=import.meta.env.MODE==='npc-joint';
+  const alternate=params.get('scene')==='studio';
   const scene=alternate?variant(base,studio):base;
   $('#title').textContent='多人互动';
   document.title=scene.name+' · 多角色体验';
@@ -49,6 +52,17 @@ async function start(){
   }
   const stage=await buildStage($('canvas'),world);
   const run=await createSession(stage,world,log);
+  bindSocial(run,log);
+  if(joint&&parent!==window){
+    const single=document.createElement('button');
+    single.textContent='切回单人';
+    single.onclick=()=>location.replace('/');
+    $('#social-bar').append(single);
+    window.addEventListener('message',e=>{
+      if(e.source!==parent||e.origin!=='http://127.0.0.1:4180'||e.data?.type!=='npc-panel')return;
+      $('#media').showModal();
+    });
+  }
   window.__lounge=()=>structuredClone(run.snapshot());
   const say=async text=>{
     try{await run.say(text,$('#to').value);}
@@ -86,7 +100,10 @@ async function start(){
     for(const btn of all('[data-say],#send,#wave'))btn.disabled=state.busy;
     $('#screen').textContent=state.screen?'收起屏风':'展开屏风';
     $('#light').textContent=state.light?'关闭落地灯':'打开落地灯';
-    $('#state').textContent=state.busy?'互动中':'本地模拟 · 3 人';
+    $('#state').textContent=(state.mode==='llm'?'API':'本地模拟')+(state.busy?' · 互动中':' · 3 人');
+    $('#signal').textContent=(state.live?'真人跟踪':joint?'等待动捕 · 可打字':'键盘模式')+(state.voice?' · 朗读中':'');
+    $('#chat').disabled=state.busy&&!state.social;
+    $('#wave').disabled=state.busy||state.live;
   }
   const bubble=$('#speech'),toggle=$('#balloons'),viewport=$('.viewport');
   const pref='lounge.showSpeech';

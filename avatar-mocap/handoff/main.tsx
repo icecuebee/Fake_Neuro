@@ -68,7 +68,7 @@ function App(){
  },[]);
  if(subtitles)return <SemanticPanel lite/>;
  return <>
- {joint && <iframe allow="autoplay" id="npc-scene" title="NPC 互动场景" src="http://127.0.0.1:5178/" />}
+ {joint && <iframe allow="autoplay" id="npc-scene" title="NPC 互动场景" src={query.get("scene")==="lounge"?"http://127.0.0.1:5178/lounge.html":"http://127.0.0.1:5178/"} />}
  {voiceOnly ? <aside id="voice-panel">
    <h1>语音联调</h1>
    <p>摄像头已停用 · 仅采集声音和文字</p>

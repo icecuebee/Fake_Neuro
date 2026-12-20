@@ -1,5 +1,5 @@
 import { bindConnection } from '../localConnection.js';
-export function neuralVoice(system, joint) {
+export function neuralVoice(system, joint, roleVoices=false) {
   if (!joint) return system;
   const label = document.querySelector('#tts-toggle').closest('label');
   label.querySelector('span').textContent = 'NPC 语音';
@@ -36,8 +36,8 @@ export function neuralVoice(system, joint) {
     if (!system.enabled) { hint.textContent = '请先在 F2 开启语音'; return; }
     button.click();
   };
-  const key = 'npc.favorites.voice';
-  select.value = localStorage.getItem(key) || 'G';
+  const key = roleVoices?'npc.lounge.voice1':'npc.favorites.voice';
+  select.value = localStorage.getItem(key) || (roleVoices?'3':'G');
   if (!select.value) select.value = '3';
   let generation = 0, pending = 0, current, duration, tail = Promise.resolve();
   function cancel() {
@@ -73,7 +73,7 @@ export function neuralVoice(system, joint) {
   async function play(text, prosody, opts, signal) {
     let started=false;
     try {
-      const voice=online?'A':select.value;
+      const voice=online?'A':(opts.voice||select.value);
       const favorite=['G','Q','A'].includes(voice);
       status.textContent='合成中';
       if(online)hint.textContent='茉兔合成中';
@@ -169,7 +169,7 @@ export function neuralVoice(system, joint) {
   function speak(text, prosody = {}, opts = {}) {
     if (!system.enabled || !text?.trim()) return Promise.resolve();
     if (!opts.queue) cancel();
-    if (!online && select.value === 'system') return system.speak(text, prosody, opts);
+    if (!online && (opts.voice||select.value) === 'system') return system.speak(text, prosody, opts);
     const gen = generation;
     pending++;
     tail = tail.then(async () => {
@@ -181,7 +181,7 @@ export function neuralVoice(system, joint) {
     return tail;
   }
   return {
-    speak, cancel, warmup,
+    speak, cancel, warmup, unlock,
     get neural() { return online || select.value !== 'system'; },
     get enabled() { return system.enabled; },
     set enabled(v) { if (!v) cancel(); system.enabled = v; },

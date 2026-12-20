@@ -19,9 +19,9 @@ def ready():
         return False
 
 
-def show():
-    print('日光客厅', URL, flush=True)
-    if '--check' in sys.argv:
+def show(url=URL):
+    print('多人场景', url, flush=True)
+    if '--check' in sys.argv and url == URL:
         return
     for folder, exe in [('ProgramFiles', 'Google/Chrome/Application/chrome.exe'),
                         ('ProgramFiles(x86)', 'Microsoft/Edge/Application/msedge.exe')]:
@@ -29,9 +29,9 @@ def show():
         if browser.is_file() and os.environ.get('LOCALAPPDATA'):
             profile = Path(os.environ['LOCALAPPDATA']) / 'Fake_Neuro' / 'JointBrowser'
             subprocess.Popen([str(browser), '--user-data-dir=' + str(profile),
-                              '--no-first-run', '--no-default-browser-check', '--new-window', URL])
+                              '--no-first-run', '--no-default-browser-check', '--new-window', url])
             return
-    webbrowser.open_new(URL)
+    webbrowser.open_new(url)
 
 
 def main():

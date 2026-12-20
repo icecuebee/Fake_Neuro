@@ -4,7 +4,7 @@ import { createInbox } from './inbox.js';
 const kinds = { text: '文字', motion: '动作', voice: '语音转写' };
 const headers = { 'X-NPC-Link': 'v1' };
 
-export function connectPlayer({ demo, ready, play, mode, responding, tracking = () => false, sample }) {
+export function connectPlayer({ demo, ready, play, mode, responding, onPending, tracking = () => false, sample }) {
   const box = document.createElement('section');
   box.id = 'player-link';
   box.innerHTML = '<strong></strong><span role="status"></span><small></small><button type="button" hidden></button>';
@@ -78,6 +78,7 @@ export function connectPlayer({ demo, ready, play, mode, responding, tracking = 
         received=completed='';
       }
       inbox.ingest(data);
+      if(inbox.pending)onPending?.();
       for(const e of data.events??[])if(e.oneShot)received=e.session+'/'+e.id;
       online=true;
       void dispatch();
