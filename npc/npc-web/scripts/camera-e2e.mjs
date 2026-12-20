@@ -32,7 +32,12 @@ try {
     await page.addInitScript(() => {
       window.videoRequests = window.audioRequests = window.samples = window.mapped = 0;
       const devices = navigator.mediaDevices;
+      devices.enumerateDevices = async () => [
+        {kind:'videoinput',deviceId:'obs',label:'OBS Virtual Camera'},
+        {kind:'videoinput',deviceId:'usb',label:'HD Webcam'}
+      ];
       devices.getUserMedia = async options => {
+        window.selectedId=options.video?.deviceId?.exact;
         if (options.audio) window.audioRequests++;
         if (options.video) window.videoRequests++;
         if (options.video && window.denyOnce) {
@@ -70,13 +75,19 @@ try {
       if (mode === 'default') {
         assert.equal(await page.evaluate(() => window.videoRequests),0);
         const start = page.getByRole('button',{name:'开启普通摄像头',exact:true});
+        const selector=page.getByLabel('选择普通摄像头');
+        await page.waitForFunction(()=>document.querySelector('[aria-label="选择普通摄像头"]')?.value==='usb');
+        await selector.selectOption('obs');
         await page.evaluate(() => {window.denyOnce=true});
         await start.click();
         await page.getByText('未获相机权限',{exact:false}).waitFor();
+        assert.equal(await page.evaluate(()=>window.selectedId),'obs');
+        await selector.selectOption('usb');
         await start.click();
         await page.waitForFunction(() => document.querySelector('[data-camera-preview] video')?.videoWidth > 0
           && window.samples >= 2 && window.mapped >= 2, null, {timeout:65000});
         assert.equal(await page.evaluate(() => window.videoRequests),2);
+        assert.equal(await page.evaluate(()=>window.selectedId),'usb');
         await page.evaluate(() => {window.firstTrack=document.querySelector('[data-camera-preview] video').srcObject.getVideoTracks()[0]});
         const stop = page.getByTitle('关闭摄像头',{exact:true});
         await stop.click();

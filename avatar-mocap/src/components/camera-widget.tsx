@@ -23,6 +23,30 @@ export const CameraWidget: React.FC<{fullPreview?:boolean}> = ({fullPreview=fals
   const webcam = fullPreview && camera === "default";
   const [start, setStart] = useState<boolean>(fullPreview && !webcam);
   const [cameraName, setCameraName] = useState<string>("");
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const [deviceId, setDeviceId] = useState("");
+  useEffect(() => {
+    if (!webcam || start || !navigator.mediaDevices) return;
+    let disposed = false;
+    const refresh = async () => {
+      try {
+        const inputs = (await navigator.mediaDevices.enumerateDevices())
+          .filter(d => d.kind === "videoinput" && d.deviceId && d.label);
+        if (disposed) return;
+        setDevices(inputs);
+        // Before permission, the browser hides device names. Once available,
+        // preselect a physical camera, but never open it without a click.
+        setDeviceId(prev => inputs.some(d => d.deviceId === prev) ? prev :
+          inputs.find(d => !/virtual|OBS|虚拟|MAXHUB/i.test(d.label))?.deviceId || "");
+      } catch { /* System default still works without device enumeration. */ }
+    };
+    void refresh();
+    navigator.mediaDevices.addEventListener("devicechange", refresh);
+    return () => {
+      disposed = true;
+      navigator.mediaDevices.removeEventListener("devicechange", refresh);
+    };
+  }, [webcam, start]);
 
   // 预览默认镜像（像照镜子）。万一你的摄像头驱动已经镜像过一次，加 ?unmirror=1 关掉
   const unmirror =
@@ -385,10 +409,10 @@ export const CameraWidget: React.FC<{fullPreview?:boolean}> = ({fullPreview=fals
             : /hp.*wide.*cam/i.test(d.label) && !/infrared|\bir\b/i.test(d.label));
         }
 
+        const id = webcam ? deviceId : chosen?.deviceId;
         stream = await navigator.mediaDevices.getUserMedia({
-          video: chosen
-            ? { deviceId: { exact: chosen.deviceId }, width: 640, height: 480 }
-            : { width: 640, height: 480 },
+          video: { ...(id ? {deviceId: {exact: id}} : {}), width: 640, height: 480 },
+          audio: false,
         });
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
@@ -408,10 +432,15 @@ export const CameraWidget: React.FC<{fullPreview?:boolean}> = ({fullPreview=fals
       } catch (err) {
         if (cancelled) return;
         console.warn("[摄像头] 打开失败：", err);
-        setCameraName(!webcam ? "打开失败" :
-          err instanceof DOMException && err.name === "NotAllowedError"
-            ? "未获相机权限，请在地址栏允许摄像头后重试"
-            : "相机不可用，请检查设备是否被其他程序占用");
+        const reason = err instanceof Error ? err.name : "UnknownError";
+        const hints: Record<string, string> = {
+          NotAllowedError: "未获相机权限，请在地址栏允许摄像头后重试",
+          NotReadableError: "相机未出图，请检查占用或重新连接设备",
+          NotFoundError: "找不到相机，请检查连接",
+          OverconstrainedError: "设备已变化，请重选相机",
+          AbortError: "相机启动被中断，请重试",
+        };
+        setCameraName(webcam ? (hints[reason] || "相机启动失败") + " · " + reason : "打开失败");
         if (webcam) setStart(false);
         return;
       }
@@ -453,12 +482,17 @@ export const CameraWidget: React.FC<{fullPreview?:boolean}> = ({fullPreview=fals
       stop();
       if (stopPrevRun.current === stop) stopPrevRun.current = null;
     };
-  }, [start, setVideoElement]);
+  }, [start, setVideoElement, deviceId]);
 
   return (
     <>
       {webcam && !start && (
-        <div data-camera-preview="" className="fixed aspect-[4/3] rounded-2xl bg-slate-800 text-center flex flex-col items-center justify-center gap-3 p-3">
+        <div data-camera-preview="" className="fixed aspect-[4/3] rounded-2xl bg-slate-800 text-center flex flex-col items-center justify-center gap-2 p-2">
+          <select aria-label="选择普通摄像头" className="w-full rounded bg-slate-700 px-2 py-1 text-xs text-white"
+            value={deviceId} onChange={e => {setDeviceId(e.target.value); setCameraName("");}}>
+            <option value="">浏览器默认摄像头</option>
+            {devices.map(d => <option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}
+          </select>
           <span className="text-xs text-slate-200" role="status">{cameraName || "普通摄像头 · 无深度数据"}</span>
           <button type="button" className="cursor-pointer rounded-lg bg-teal-700 px-4 py-2 text-sm text-white"
             onClick={() => { setCameraName(""); setStart(true); }}>开启普通摄像头</button>
