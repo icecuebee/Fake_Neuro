@@ -4,7 +4,7 @@ from pathlib import Path
 import runpy
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 
 PREVIEW = Path(__file__).resolve().parents[2] / 'tools/live-preview.py'
 
@@ -34,6 +34,27 @@ class Modes(unittest.TestCase):
             with patch.object(Path, 'is_file', return_value=False):
                 app['open_preview'](None, True)
             show.assert_called_once_with('http://127.0.0.1:4180/?'+suffix)
+
+    def test_reopen_webcam(self):
+        launcher = runpy.run_path(str(PREVIEW.parents[1] / 'npc/start-joint.py'))
+        root = PREVIEW.parents[1]
+        def reply(body):
+            response = MagicMock()
+            response.__enter__.return_value.read.return_value = body
+            return response
+
+        with patch.object(Path, 'read_bytes', return_value=b'current'), \
+             patch.dict(launcher['webcam_ready'].__globals__) as scope:
+            for native, health, page, expected in [
+                (b'native-v1', b'{"version":1}', b'current', True),
+                (b'old', b'{"version":1}', b'current', False),
+                (b'native-v1', b'not JSON', b'current', False),
+                (b'native-v1', b'{"version":1}', b'other', False),
+            ]:
+                scope['urlopen'] = MagicMock(side_effect=[reply(native),reply(health),reply(page)])
+                self.assertEqual(launcher['webcam_ready'](root), expected)
+            scope['urlopen'] = MagicMock(side_effect=OSError('offline'))
+            self.assertFalse(launcher['webcam_ready'](root))
 
     def test_webcam(self):
         self.check_mode(['--webcam'], 'cam=default&safe=1&joint=1', False)

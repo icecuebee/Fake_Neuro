@@ -3,6 +3,7 @@ import {createRoot} from "react-dom/client";
 import {lazy,Suspense,useState,useEffect} from "react";
 import "./style.css";
 import {CameraWidget} from "../src/components/camera-widget";
+import {SafeBoundary} from "../src/components/safe-boundary";
 import {SemanticPanel} from "../src/components/semantic-panel";
 import {camera,subtitles} from "../src/lib/preview";
 import {submitInput} from "../src/hooks/use-motion-sampler";
@@ -81,7 +82,15 @@ function App(){
  </aside> : <>
  {joint && <AutoSend/>}
  <SemanticPanel/><CameraWidget fullPreview={full}/>
- {full && Stage && <Suspense fallback={null}><Stage/></Suspense>}
+ {full && Stage && (
+   <SafeBoundary label="player-stage" fallback={
+     <div id="player-stage" role="alert">玩家模型加载失败，请刷新或从专用窗口打开。</div>
+   }>
+     <Suspense fallback={<div id="player-stage" role="status">正在加载玩家模型…</div>}>
+       <Stage/>
+     </Suspense>
+   </SafeBoundary>
+ )}
  <div id="link-status" className="fixed right-5 top-4 z-50 flex flex-wrap gap-3 items-center text-sm rounded-xl px-4 py-3 bg-black/70 max-w-[44vw]">
  <span className="text-emerald-300">{status}</span>
  <strong>{camera==="realsense"?"RealSense":"普通摄像头"}</strong>

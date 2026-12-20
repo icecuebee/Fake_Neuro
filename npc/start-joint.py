@@ -1,5 +1,6 @@
 """Run the native NPC and dev-player's original capture server without its NPC overlay."""
 import argparse
+import json
 import os
 from pathlib import Path
 import runpy
@@ -10,6 +11,25 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / 'npc' / 'npc-web'
+
+
+def webcam_ready(player):
+    """Reuse a native server only when it serves this checkout's preview."""
+    try:
+        index = (player / 'avatar-mocap/dist-preview/index.html').read_bytes()
+        if not index or len(index) > 65536:
+            return False
+        with urlopen('http://127.0.0.1:5178/__native_ready', timeout=1) as r:
+            if r.read(32) != b'native-v1':
+                return False
+        with urlopen('http://127.0.0.1:4180/npc/v1/health', timeout=1) as r:
+            health = json.loads(r.read(4096))
+            if not isinstance(health, dict) or health.get('version') != 1:
+                return False
+        with urlopen('http://127.0.0.1:4180/', timeout=1) as r:
+            return r.read(len(index) + 1) == index
+    except (OSError, ValueError):
+        return False
 
 
 def main():
@@ -26,6 +46,11 @@ def main():
         sys.exit('需要 dev-player 工作树。请把玩家仓库目录拖到 start-joint.cmd 上，或用 --player 指定。')
     if args.webcam and '--webcam' not in launcher.read_text(encoding='utf-8'):
         sys.exit('此玩家目录不支持普通摄像头同窗，请使用合并后的仓库目录。')
+    if args.webcam and not args.test and webcam_ready(player):
+        print('已找到本项目的服务，正在打开普通摄像头专用窗口。')
+        sys.argv = [str(launcher), '--joint', '--webcam']
+        runpy.run_path(str(launcher))['open_preview'](None, True)
+        return 0
     (player / '.tmp').mkdir(exist_ok=True)
     os.environ['NPC_PLAYER_ROOT'] = str(player)
     for folder in (WEB, player / 'avatar-mocap'):

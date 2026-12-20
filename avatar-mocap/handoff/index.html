@@ -1,1 +1,42 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>玩家感知 · NPC 联调</title></head><body style="background:#17232c;color:#fff"><div id="root"></div><script type="module" src="./main.tsx"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>玩家感知 · NPC 联调</title>
+  <style>
+    #root:not(:empty) + #startup { display:none }
+    #startup { position:fixed; inset:0; display:grid; place-items:center; font:16px/1.6 system-ui,sans-serif }
+    #startup section { max-width:30em; padding:24px }
+    #startup p { color:#bfd2df }
+    #startup a { color:#8be4d2 }
+  </style>
+  <script>
+    // This fallback must work even if the module never downloads or React unmounts.
+    function startupMessage(text) {
+      const heading = document.getElementById('startup-status');
+      if (heading) heading.textContent = text;
+    }
+    window.addEventListener('error', event => {
+      if (event.target instanceof HTMLScriptElement || event instanceof ErrorEvent)
+        startupMessage('页面脚本加载或运行失败');
+    }, true);
+    setTimeout(() => {
+      const heading = document.getElementById('startup-status');
+      if (heading && heading.textContent === '正在打开联调页面…')
+        startupMessage('页面启动时间较长');
+    }, 12000);
+  </script>
+</head>
+<body style="background:#17232c;color:#fff">
+  <div id="root"></div>
+  <div id="startup" role="status">
+    <section>
+      <h2 id="startup-status">正在打开联调页面…</h2>
+      <noscript>请允许此本机页面运行 JavaScript。</noscript>
+      <p>如果一直没有出现操作面板，请<a href="">重新加载</a>。普通摄像头联调也可以双击项目里的 <code>npc/start-webcam.cmd</code>，使用专用浏览器窗口。</p>
+    </section>
+  </div>
+  <script type="module" src="./main.tsx"></script>
+</body>
+</html>
