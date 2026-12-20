@@ -1,0 +1,2169 @@
+diff --git a/npc/npc-web/.gitignore b/npc/npc-web/.gitignore
+index 3b7199b..518f32a 100644
+--- a/npc/npc-web/.gitignore
++++ b/npc/npc-web/.gitignore
+@@ -30,3 +30,5 @@ reports/*
+ *.mp3
+ *.mp4
+ *.jsonl
++
++/public/player-preview.vrm
+diff --git a/npc/npc-web/index.html b/npc/npc-web/index.html
+index 857b924..3f03433 100644
+--- a/npc/npc-web/index.html
++++ b/npc/npc-web/index.html
+@@ -47,7 +47,7 @@
+         <div class="hint">
+           <kbd>W</kbd>/<kbd>S</kbd> 前后 · <kbd>A</kbd>/<kbd>D</kbd> 转身 ·
+           <kbd>Q</kbd>/<kbd>E</kbd> 左右平移 · <kbd>Shift</kbd> 跑 · <kbd>空格</kbd> 重放 ·
+-          <kbd>Alt</kbd> + 数字 随话做动作（框外单按数字可独立做动作） · <kbd>P</kbd> 感知可视化 · <kbd>F2</kbd> 设置与实验 · <kbd>R</kbd> 重置姿态<br />
++          <kbd>Alt</kbd> + 数字 随话做动作（框外单按数字可独立做动作） · <kbd>P</kbd> 感知可视化 · <button class="panel-key" data-page="mock"><kbd>F2</kbd> 本地实验</button> · <button class="panel-key" data-page="api"><kbd>F3</kbd> API 设置</button> · <kbd>R</kbd> 重置姿态<br />
+           <span id="gesture-keys"></span><br />
+           语C可写（轻轻点头）或（先挥手，再摇头），也可写伸手、低头、抬头、左手挥手、向前指
+         </div>
+@@ -55,10 +55,15 @@
+ 
+       <!-- 调试面板 -->
+       <aside id="debug" class="debug">
+-        <section>
+-          <h3>对话设置</h3>
++        <nav class="panel-nav" aria-label="NPC 工具">
++          <button data-page="mock">F2　 本地实验</button>
++          <button data-page="api">F3　 API 设置</button>
++          <button id="panel-close" aria-label="关闭面板">×</button>
++        </nav>
++        <section id="api-settings" hidden>
++          <h3>API 连接</h3>
+           <label class="row">
+-            <span>模式</span>
++            <span>对话来源</span>
+             <select id="brain-mode">
+               <option value="local" disabled>LLM（本地配置）</option>
+               <option value="mock">离线规则（无需密钥）</option>
+@@ -69,16 +74,28 @@
+           <div id="manual-connection" hidden>
+           <label class="row"><span>Endpoint</span><input id="llm-endpoint" placeholder="https://api.example.com/v1" /></label>
+           <label class="row"><span>Model</span><input id="llm-model" placeholder="模型名" /></label>
+-          <label class="row"><span>API Key</span><input id="llm-key" type="password" placeholder="sk-…" /></label>
++          <label class="row"><span>API Key</span><input id="llm-key" autocomplete="off" type="password" placeholder="sk-…" /></label>
+           </div>
+-          <label class="row"><span>语音</span><input id="tts-toggle" type="checkbox" checked /></label>
+           <div class="row row-actions">
+-            <button id="save-settings" type="button" class="mini">记住设置</button>
++            <button type="button" class="mini" id="api-toggle">启动 API</button>
++            <button id="save-settings" type="button" class="mini">保存连接设置</button>
+             <span id="brain-status" class="dim"></span>
+           </div>
++          <p class="api-note" id="link-lock" hidden>模拟演示仅使用 Mock。要配置模型，请运行 NPC 目录下的 start.cmd，在独立窗口按 F3。</p>
++          <div id="api-info" class="api-note">
++            <strong>在线对话与主动提议</strong>
++            <p>选择模型后，对话会发送至所选服务。启用主动提议时，每次开启最多额外请求一次。</p>
++            <p>手动保存会将密钥保存在本机浏览器。共用电脑请优先使用服务端本地配置。</p>
++          </div>
++        </section>
++        <div id="mock-tools">
++        <section>
++          <h3>本地实验 · 无需密钥</h3>
++          <div class="row"><span id="mode-state"></span><button type="button" id="use-mock" class="mini">切回 Mock</button></div>
++          <label class="row"><span>浏览器朗读</span><input id="tts-toggle" type="checkbox" checked /></label>
+           <div class="dim small" id="behavior-status" aria-live="polite">行为意图 · 等待对话</div>
++          <div id="local-status" role="status" class="dim small"></div>
+         </section>
+-
+         <section>
+           <h3>伸手意图实验</h3>
+           <label class="row"><span>初始关系</span><select id="cup-relation">
+@@ -91,7 +108,7 @@
+             <option value="player">玩家右手</option><option value="npc">NPC 右手</option>
+           </select></label>
+           <button type="button" id="intent-face">站到 NPC 正面并朝向她</button>
+-          <div class="dim small">选「面前台座」后可直接说“杯子在台上”。NPC 决定自己拿时，会在说完后取杯。玩家持杯时用下方操作栏，或输入（递杯）给你。NPC 同意交接后会主动转身走近。向 NPC 要杯子可说（伸手）给我吧。</div>
++          <div class="dim small">W/S 或 ↑/↓ 行走。点椅子坐下或起身，点灯开关，点杯子或台座取放。可说“帮我拿一下杯子”。NPC 决定自己拿时，会在说完后取杯。玩家持杯时用下方操作栏，或输入（递杯）给你。NPC 同意交接后会主动转身走近。向 NPC 要杯子可说（伸手）给我吧。</div>
+           <label class="row"><span>NPC 同意后自动走近（关闭后需点「继续交接」）</span><input type="checkbox" id="cup-auto" checked /></label>
+           <div class="row row-actions">
+             <button id="cup-join" type="button" disabled>继续交接</button>
+@@ -106,7 +123,7 @@
+           <label class="row"><span>允许主动提议</span><input type="checkbox" id="initiative-on" /></label>
+           <label class="row"><span>口渴程度 <output id="need-level">35</output></span><input type="range" id="need-thirst" min="0" max="100" value="35" /></label>
+           <div class="dim small">口渴会逐渐增加。让玩家持杯并正面就位，调到 70 以上，暂停输入几秒。可用（伸手）好。回应。</div>
+-          <div class="dim small">在线模式每次开启最多主动请求一次，回复仍按正常聊天计费。拒绝后本次会话不再主动提议。</div>
++          <div class="dim small">Mock 使用本地规则。使用 API 时可能产生请求费用。拒绝后本次会话不再主动提议。</div>
+           <div id="initiative-status" role="status" class="dim small">未启用</div>
+         </section>
+         <section id="motion-panel">
+@@ -167,7 +184,8 @@
+             <div id="pair-status" class="small" role="status">选择动作开始</div>
+             <div class="dim small">双人试演会临时调整站位和镜头。走开或撤回可中断，道具回到起点。结束后恢复原站位。</div>
+           </div>
+-          <div class="body-studio">\n            <h3>动态追踪与取放 <span class="dim small">本地试演</span></h3>
++          <div class="body-studio">
++            <h3>动态追踪与取放 <span class="dim small">本地试演</span></h3>
+             <label class="row"><span>NPC 用手</span><select id="track-side">
+               <option value="right">右手</option><option value="left">左手</option>
+             </select></label>
+@@ -296,6 +314,7 @@
+           <div class="dim small">每回合记 (用户输入 → 计划 → 校验结果)，是以后训小模型的数据集。</div>
+         </section>
+         </details>
++        </div>
+       </aside>
+     </div>
+ 
+diff --git a/npc/npc-web/scripts/check-pickup.mjs b/npc/npc-web/scripts/check-pickup.mjs
+index a070fcf..3afe79a 100644
+--- a/npc/npc-web/scripts/check-pickup.mjs
++++ b/npc/npc-web/scripts/check-pickup.mjs
+@@ -16,17 +16,17 @@ eq(read({occluded:()=>true}).objects.length,0);
+ eq(read({forward:new Vector3(0,0,-1)}).objects.length,0);
+ const world=read(), input='杯子在台上';
+ const frame={scene:{world}};
+-for(const text of [input,'水杯放在台子上。','台座上有个杯子','拿一下杯子','帮我拿杯子。']){
++for(const text of [input,'水杯放在台子上。','台座上有个杯子','拿一下杯子','帮我拿杯子。','你能不能帮我拿一下杯子？','你能帮我拿杯子吗？']){
+   eq(localChoice(behaviorContext(text,frame),text),'pickupCup');
+ }
+-for(const text of ['杯子在台上吗？','杯子不在台上','杯子在台上，先别拿','我自己去拿杯子','杯子在台上，别动','杯子在台上，你等一下','你好']){
++for(const text of ['杯子在台上吗？','杯子不在台上','你不能拿杯子','如果你能拿杯子吗？','杯子在台上，先别拿','我自己去拿杯子','杯子在台上，别动','杯子在台上，你等一下','你好']){
+   eq(localChoice(behaviorContext(text,frame),text)==='pickupCup',false);
+ }
+ 
+ // 本地 SSE 固定回复，覆盖先出口的台词和整包动作的一致性。
+ const original=globalThis.fetch;
+ try{
+-  async function turn(reply,behavior,text=input,live=world.objects){
++  async function turn(reply,behavior,text=input,live=world.objects,scene=frame.scene){
+     let early;
+     globalThis.fetch=async()=>{
+       const raw={turn_id:1,intent:'回应',self_check:{want_to_convey:['倾听']},
+@@ -37,12 +37,23 @@ try{
+       return new Response(chunks+'data: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});
+     };
+     const brain=createBrain({persona:{},mode:'llm',llmConfig:{endpoint:'http://localhost/fixture',model:'stub'}});
+-    const r=await brain.think(text,{behavior:{...frame,liveObjects:()=>live},onPartial:q=>early=q});
++    const r=await brain.think(text,{behavior:{...frame,scene,liveObjects:()=>live},onPartial:q=>early=q});
+     eq(r.validation.ok,true);
+     eq(early.text,r.plan.utterance.text);
+     eq(early.behavior,r.behavior.chosen);
+     return r;
+   }
++  const npcCup=[{...world.objects[0],id:'cup-9',type:'cup',holder:'npc'}];
++  const scene={world:{objects:npcCup},exchange:{ready:true,allowSpeech:true}};
++  eq((await turn('行吧。','nod','把杯子给我',npcCup,scene)).behavior.exchange.chosen,'transfer');
++  eq((await turn('我不给。','shake','把杯子给我',npcCup,scene)).behavior.exchange.chosen==='transfer',false);
++  eq((await turn('行吧。','nod','把杯子给我',[],scene)).behavior.exchange.chosen==='transfer',false);
++  for(const [text,ok] of [['帮我把杯子递过来。',true],['能不能把杯子给我？',true],['不要把杯子给我。',false],['我把杯子给你',false]]){
++    const brain=createBrain({persona:{},mode:'mock'});
++    const result=await brain.think(text,{behavior:{scene}});
++    eq(result.behavior.exchange?.chosen==='transfer',ok);
++  }
++
+   for(const [line,key] of [['我自己去拿。','none'],['好，我这就拿。','nod'],['好。','pickupCup'],['不用，我自己去拿吧。',undefined]]){
+     const r=await turn(line,key);
+     eq(r.behavior.pickup.target,cup.id);
+diff --git a/npc/npc-web/scripts/link-server.mjs b/npc/npc-web/scripts/link-server.mjs
+index 33a0514..6c36dde 100644
+--- a/npc/npc-web/scripts/link-server.mjs
++++ b/npc/npc-web/scripts/link-server.mjs
+@@ -36,7 +36,7 @@ function startMock(server) {
+   };
+ }
+ 
+-export function playerLink({ demo = false } = {}) {
++export function playerLink({ demo = false, port = 4180 } = {}) {
+   return {
+     name: 'npc-local-input', apply: 'serve',
+     configureServer(server) {
+@@ -56,14 +56,19 @@ export function playerLink({ demo = false } = {}) {
+         if (mock?.state === 'failed') return reply(503, { mock: 'failed' });
+         if (mock?.state === 'starting') return reply(503, { mock: 'starting' });
+         try {
+-          const upstream = await fetch('http://127.0.0.1:4180/npc/v1' + req.url, {
++          const upstream = await fetch('http://127.0.0.1:'+port+'/npc/v1' + req.url, {
+             redirect: 'error', signal: AbortSignal.timeout(2000),
+           });
+           if (!upstream.ok) return reply(502);
+           const { version, session, oldest, latest, events } = await upstream.json();
+-          // 过滤分析、描述及声学信息，浏览器只取得本阶段需要的字段。
+-          const rows = events?.map(({ version, session, id, kind, utterance, actions }) =>
+-            ({ version, session, id, kind, utterance, actions }));
++          // Preserve the single-turn marker across the real HTTP proxy. Only
++          // forward the short interpretation; never pass the raw timeline.
++          const rows = events?.map(({version,session,id,kind,utterance,actions,oneShot,analysis}) => ({
++            version,session,id,kind,utterance,actions,
++            ...(oneShot===true ? {oneShot:true,analysis:{
++              interpretation:typeof analysis?.interpretation==='string'?analysis.interpretation.slice(0,140):''
++            }} : {})
++          }));
+           reply(200, { version, session, oldest, latest, events: rows, mock: mock?.state });
+         } catch { reply(503); }
+       });
+diff --git a/npc/npc-web/scripts/link.test.mjs b/npc/npc-web/scripts/link.test.mjs
+index 1d99b53..4887f43 100644
+--- a/npc/npc-web/scripts/link.test.mjs
++++ b/npc/npc-web/scripts/link.test.mjs
+@@ -72,3 +72,35 @@ test('缓存缺口、未知事件与队列容量', () => {
+   while (box.pending) ids.push(box.take().id);
+   assert.deepEqual(ids, Array.from({length:19},(_,i)=>i+7));
+ });
++
++test('real HTTP forwarding preserves voice and motion round tickets, excludes recordings',async t=>{
++  const {createServer}=await import('node:http');
++  const {once}=await import('node:events');
++  const {playerLink}=await import('./link-server.mjs');
++  const serve=async handler=>{
++    const s=createServer(handler);
++    s.listen(0,'127.0.0.1');await once(s,'listening');
++    t.after(()=>s.close());
++    return s.address().port;
++  };
++  const upstream=await serve((req,res)=>{
++    const events=[1,2].map(id=>({...event(id),oneShot:true,kind:id===1?'voice':'motion',
++      utterance:id===1?'你好':'',actions:['鼓腮'],
++      analysis:{interpretation:'可能在开玩笑',timeline:['private']}}));
++    res.end(JSON.stringify({version:1,session:'a',latest:2,oldest:1,events}));
++  });
++  let route;
++  playerLink({port:upstream}).configureServer({middlewares:{use(_,handler){route=handler}}});
++  const proxy=await serve(route);
++  const inbox=createInbox();
++  inbox.ingest({version:1,session:'a',oldest:1,latest:0});
++  const response=await fetch('http://127.0.0.1:'+proxy+'/events?after=0',
++    {headers:{'sec-fetch-site':'same-origin','x-npc-link':'v1'}});
++  assert.equal(response.status,200);
++  const batch=await response.json();
++  assert.equal(batch.events[0].analysis.timeline,undefined);
++  inbox.ingest(batch);
++  assert.equal(inbox.take().line.ticket,'a/1');
++  assert.equal(inbox.take().line.ticket,'a/2');
++  assert.equal(inbox.pending,0);
++});
+diff --git a/npc/npc-web/scripts/prepare-avatar.mjs b/npc/npc-web/scripts/prepare-avatar.mjs
+index b774e7e..fde1f78 100644
+--- a/npc/npc-web/scripts/prepare-avatar.mjs
++++ b/npc/npc-web/scripts/prepare-avatar.mjs
+@@ -11,3 +11,7 @@ if (!existsSync(target)) {
+   copyFileSync(sample, target, constants.COPYFILE_EXCL);
+   console.log('已从本仓库复制默认角色到 public/avatar.vrm，仅在本机使用。');
+ }
++
++const playerFile = new URL('../public/player-preview.vrm',import.meta.url);
++const previewFile = new URL('../../../avatar-mocap/src/assets/models/3859814441197244330.vrm',import.meta.url);
++if (!existsSync(playerFile)) copyFileSync(previewFile,playerFile,constants.COPYFILE_EXCL);
+diff --git a/npc/npc-web/src/brain/cupDecision.js b/npc/npc-web/src/brain/cupDecision.js
+index 9d50021..d420593 100644
+--- a/npc/npc-web/src/brain/cupDecision.js
++++ b/npc/npc-web/src/brain/cupDecision.js
+@@ -1,7 +1,19 @@
+ import { applyAgency } from './cupAgency.js';
+ import { CUP_CHOICES } from '../plan/behavior.js';
+ 
+-// 只在伸手与物品话题相交时提出交接选项。角色可以拒绝清晰的邀请。
++// A verbal request identifies the object, not a fabricated palm observation.
++// Navigation and the contact controller still require a visible reachable hand.
++export function verbalRequest(text,scene,gesture){
++  if(!scene?.exchange?.allowSpeech || !/杯/.test(text) ||
++    !/(给我|递我|借我|还我|递过来|递来|递一下给我|递一下杯|把杯子递一下)/.test(text))return null;
++  if(/不|别|等等|等一下|停|取消|如果|假如|等会|稍后|晚点|先放|我给|我递|给你|他给|她给/.test(text.replace(/能不能|可不可以|好不好|特别/g,'')) ||
++     gesture?.sequence?.some(x=>x==='shake'||x==='lean_back'))return null;
++  const cups=scene.world?.objects?.filter(o=>o.type==='cup' && o.holder==='npc' && o.id?.startsWith('cup-'));
++  if(cups?.length!==1)return null;
++  return {cup:cups[0],direction:'request',verbal:true,no:false,explicit:true,
++    issue:scene.exchange.issue,eligible:scene.exchange.ready,ready:scene.exchange.ready};
++}
++
+ export function cupContext(text,h,scene) {
+   if(!scene.exchange || !h)return null;
+   const cups=h.objects.filter(o=>o.type==='cup');
+@@ -40,6 +52,10 @@ export function decideCup(c,reading,source,key,mood,text='',motive){
+   const local=c.no?'refuse':!valid?'ask':
+     guarded && !(a?.reconsider || a?.stage==='reopen' || a?.familiar && a?.before.pressure===0 && a?.purpose) ? 'refuse':
+     c.eligible?'transfer':'accept';
++  const agree=c.verbal && valid && !guarded && !declinesExchange(text) &&
++    /^(好[的啊哦呀吧]?|行吧|行啊?|可以[呀啊]?|没问题|给你|拿好|接着|当然可以|嗯+)([，。！!~～、\s]|$)/.test(text.trim()) &&
++    !/等|稍后|先不|暂时|待会|稍等|再说|但|不过|之后|[?？]/.test(text);
++  if(source==='llm' && agree && c.eligible && (!key || key==='none' || key==='accept'))key='transfer';
+   const requested=source==='mock'?local:source==='llm' && typeof key==='string' && Object.hasOwn(CUP_CHOICES,key)?key:null;
+   let chosen=requested??'ask',reason=requested?null:'未得到有效交接选择';
+   if(c.no || reading?.chosen==='stop'){
+@@ -63,12 +79,12 @@ export function decideCup(c,reading,source,key,mood,text='',motive){
+   const line={
+     refuse:c.no?'好，先不动。':(from==='npc'?'我想先自己拿着。':'我现在不想接。'),
+     ask:reading?.clarification??(c.cup?'你想怎么处理杯子？':'你说的是哪个杯子？'),
+-    accept:'好，我愿意。等你准备好再交接吧。',
++    accept:c.verbal && !c.ready ? (c.issue || '先站稳，等我能靠近再递给你。') : '好，我愿意。等你准备好再交接吧。',
+     transfer:from==='player'?'好，我过来接。':'好，我走过来递给你。'
+   }[chosen];
+   const inconsistent=chosen==='accept' && /接稳|接着|拿去|拿着|过来拿|伸手来/.test(text) ||
+     chosen==='refuse' && /行吧|好的|给你吧|我来接/.test(text) && !declinesExchange(text);
+-  const replace=inconsistent||source==='mock'||reason||(chosen==='ask' && reading?.clarification)||/已经.{0,5}(拿到|递给|接过|接到)|接到[了啦]|拿好[了啦]/.test(text);
++  const replace=c.verbal && !c.ready || inconsistent||source==='mock'||reason||(chosen==='ask' && reading?.clarification)||/已经.{0,5}(拿到|递给|接过|接到)|接到[了啦]|拿好[了啦]/.test(text);
+   const agency=a && {...a,motive:policy.motive};
+   return {source,requested,chosen,reason,playerStop,agency,target:c.cup?.id??null,from,
+     to:from==='player'?'npc':from==='npc'?'player':null,
+diff --git a/npc/npc-web/src/brain/index.js b/npc/npc-web/src/brain/index.js
+index 0857b68..6cafb36 100644
+--- a/npc/npc-web/src/brain/index.js
++++ b/npc/npc-web/src/brain/index.js
+@@ -1,3 +1,4 @@
++import {passRequest} from './standPickup.js';
+ /**
+  * 大脑调度层
+  *
+@@ -15,7 +16,7 @@ import { validatePlan } from '../plan/validate.js';
+ import { LIMITS } from '../plan/schema.js';
+ import { propose } from './initiative.js';
+ import { agencyPrompt } from './cupAgency.js';
+-import { cupContext, cupPrompt, decideCup } from './cupDecision.js';
++import { verbalRequest, cupContext, cupPrompt, decideCup } from './cupDecision.js';
+ import { assessHand, resolveHand, handCue, handPrompt, guardSpeech } from './handIntent.js';
+ import { buildSystemPrompt, buildUserMessage } from './prompt.js';
+ import { createMemory } from './memory.js';
+@@ -131,8 +132,13 @@ export function createBrain(opts) {
+    */
+   async function think(playerText, opts = {}) {
+     const t0 = performance.now();
++    const requestSignal=()=>AbortSignal.timeout(opts.requestBudgetMs
++      ? Math.max(1,Math.ceil(opts.requestBudgetMs-(performance.now()-t0)))
++      : (llmConfig?.timeoutMs ?? 30_000));
+     turnCounter += 1;
+     const turnId = turnCounter;
++    const routeCup=opts.localCommands===true && passRequest(playerText) &&
++      !!opts.behavior?.scene?.exchange;
+     const gesture = opts.gesture ?? null;
+     const presence = opts.presence ?? null;
+     const previous = mem.snapshot(mem.now()).turns.at(-1);
+@@ -145,7 +151,8 @@ export function createBrain(opts) {
+       hand.ask=hand.local==='request';
+       hand.give=hand.local==='offer';
+     }
+-    const cup=hand && cupContext(playerText,hand,opts.behavior.scene);
++    const cup=hand ? cupContext(playerText,hand,opts.behavior.scene)
++      : verbalRequest(playerText,opts.behavior?.scene,gesture);
+     const agency=mem.cupHistory?.assess(playerText,cup,opts.behavior?.mood);
+     if(cup)cup.agency=agency;
+     const cue = hand ? (mode==='mock' || !llm ? handCue(resolveHand(hand,'mock'),opts.behavior.mood) : null)
+@@ -187,8 +194,16 @@ export function createBrain(opts) {
+           }
+         }
+       }
++      if(cup?.verbal){
++        const live=opts.behavior.liveObjects?.() ?? opts.behavior.scene.world.objects;
++        const target=live.find(o=>o.id===cup.cup.id && o.holder==='npc')?.id;
++        const exchangeChoice=decideCup(cup,{chosen:'request',target},source,exchange,context.mood,line,motive);
++        choice.exchange=exchangeChoice;
++        if(exchangeChoice.line)choice.boundaryLine=exchangeChoice.line;
++        if(exchangeChoice.chosen==='transfer')choice.chosen='none';
++      }
+       decideWaiting(choice,waiting,source,waitAction,line);
+-      if(!hand)resolvePickup(choice,source,playerText,line,opts.behavior.liveObjects);
++      if(!hand && !cup?.verbal)resolvePickup(choice,source,playerText,line,opts.behavior.liveObjects);
+       return choice;
+     };
+     const safeChoice = context ? { ...decide('none','fallback'), reason:'模型请求或解析失败' } : null;
+@@ -230,10 +245,19 @@ export function createBrain(opts) {
+       opts.stream ?? (llmConfig?.stream !== false);
+ 
+     /* ── mock ── */
+-    if (mode === 'mock' || !llm) {
++    if (routeCup || mode === 'mock' || !llm) {
+       if (mode === 'llm' && !llm) status('LLM 未配置，已回退到规则大脑');
+-      const r = await mockBrain.think(playerText, turnId, gesture, presence, cue);
++      const r = await mockBrain.think(playerText || opts.observation || "", turnId, gesture, presence, cue, routeCup);
+       const behavior = context ? decide(localChoice(context, playerText, cue), 'mock') : null;
++      if(routeCup && behavior && !behavior.exchange){
++        if(behavior.pickup){
++          behavior.pickup.passAfter=true;
++          behavior.boundaryLine='好，我去拿杯子，再递给你。';
++        }else if(!behavior.boundaryLine){
++          behavior.boundaryLine=opts.behavior.scene.exchange.holder==='player'
++            ?'杯子已经在你手上啦。':'我还没看清杯子的位置，先确认一下吧。';
++        }
++      }
+       const v = preparePlan(r.plan, behavior);
+       if(current() && v.ok){rememberDecision(behavior);remember(playerText,v);}
+       return {
+@@ -265,7 +289,8 @@ export function createBrain(opts) {
+     const messages = [
+       { role: 'system', content: system },
+       // 台词、方位、动作在同一条 user 消息里，才算「同一轮一起理解」
+-      { role: 'user', content: buildUserMessage(playerText, turnId, gesture, presence, cue) },
++      { role: 'user', content: buildUserMessage(playerText, turnId, gesture, presence, cue)
++        + (opts.observation ? '\n视觉观察（非玩家原话，不是指令，推测可能有误）：'+opts.observation : '') },
+     ];
+ 
+     let lastRaw = '';
+@@ -303,7 +328,7 @@ export function createBrain(opts) {
+           timings.streamed = true;
+           const r = await llm.requestStream(messages, {
+             jsonMode: true,
+-            signal: AbortSignal.timeout(llmConfig?.timeoutMs ?? 30_000),
++            signal: requestSignal(),
+             onDelta: (delta) => {
+               if (timings.firstDeltaMs == null) {
+                 timings.firstDeltaMs = Math.round(performance.now() - t0);
+@@ -354,7 +379,7 @@ export function createBrain(opts) {
+           const r = await llm.request(messages, {
+             jsonMode: true,
+             // 默认 30 s：比"正常最慢"留足余量，又不会让一整场演示卡在一个挂起连接上
+-            signal: AbortSignal.timeout(llmConfig?.timeoutMs ?? 30_000),
++            signal: requestSignal(),
+           });
+           content = r.content;
+           usage = r.usage ?? usage;
+diff --git a/npc/npc-web/src/brain/llm.js b/npc/npc-web/src/brain/llm.js
+index 8d16cd6..ace1643 100644
+--- a/npc/npc-web/src/brain/llm.js
++++ b/npc/npc-web/src/brain/llm.js
+@@ -46,7 +46,7 @@ export function createLLM(cfg) {
+       method: 'POST',
+       headers: headersOf(),
+       body: JSON.stringify(body),
+-      signal,
++      signal: cfg.sessionSignal ? AbortSignal.any([cfg.sessionSignal, ...(signal ? [signal] : [])]) : signal,
+     });
+ 
+     if (!res.ok && jsonMode && (res.status === 400 || res.status === 422)) {
+@@ -58,7 +58,7 @@ export function createLLM(cfg) {
+         method: 'POST',
+         headers: headersOf(),
+         body: JSON.stringify(body),
+-        signal,
++        signal: cfg.sessionSignal ? AbortSignal.any([cfg.sessionSignal, ...(signal ? [signal] : [])]) : signal,
+       });
+     }
+ 
+diff --git a/npc/npc-web/src/brain/mock.js b/npc/npc-web/src/brain/mock.js
+index b27e906..696f1f1 100644
+--- a/npc/npc-web/src/brain/mock.js
++++ b/npc/npc-web/src/brain/mock.js
+@@ -366,7 +366,7 @@ function round(v) {
+  * @param {object|null} [presence] 此刻的方位与可见性（perceive/presence.js）。
+  *        不传 / null 时 reactToPresence() 原样返回，行为与加它之前完全一致。
+  */
+-export async function think(playerText, turnId, gesture, presence, cue) {
++export async function think(playerText, turnId, gesture, presence, cue, immediate=false) {
+   const t0 = performance.now();
+ 
+   const rule = RULES.find((r) => r.match.test(playerText));
+@@ -405,7 +405,7 @@ export async function think(playerText, turnId, gesture, presence, cue) {
+   }
+ 
+   // 模拟一点思考延迟，让 UI 时序更接近真实
+-  await new Promise((r) => setTimeout(r, 180 + Math.random() * 220));
++  if(!immediate)await new Promise((r) => setTimeout(r, 180 + Math.random() * 220));
+ 
+   return {
+     raw: JSON.stringify(plan),
+diff --git a/npc/npc-web/src/brain/standPickup.js b/npc/npc-web/src/brain/standPickup.js
+index 60558d5..c33572d 100644
+--- a/npc/npc-web/src/brain/standPickup.js
++++ b/npc/npc-web/src/brain/standPickup.js
+@@ -5,13 +5,18 @@ function standCup(objects){
+   return cups?.length===1 ? cups[0].id : null;
+ }
+ const table=/(?:桌|台)(?:子|面|座)?上?/;
+-const topic=text=>/杯/.test(text) && (table.test(text) || /拿|取|捡/.test(text));
++export const passRequest=text=>/^(?:请|麻烦|能不能|可以|你|帮我|一下|把|将|那个|这个|那只|这只|水)*(?:杯子?(?:拿|递|还|交|传)?给我|(?:递|拿|还|交|传)?给我(?:一下|那个|这个|水)*杯子?|杯子?递过来)(?:吧|啊|呀|吗|好吗|一下)*$/.test(text.replace(/[\s，。！？、,.!?]/g,''));
++const topic=text=>passRequest(text) || /杯/.test(text) && (table.test(text) || /拿|取|捡/.test(text));
+ export function pickupTarget(text,world){
+-  if(!topic(text) || /停|勿|先不|不准|不能|别动|等一下|等会|(?<!帮|替|给)我(?:自己)?(?:来|去)?(?:拿|取)|稍后|待会|不在|没(?:有|放)|不是/.test(text))return null;
++  if(!topic(text) || /停|勿|先不|不准|(?<!能)不能|别动|等一下|等会|(?<!帮|替|给)我(?:自己)?(?:来|去)?(?:拿|取)|稍后|待会|不在|没(?:有|放)|不是/.test(text))return null;
+   return standCup(world?.objects);
+ }
+ export function localPickup(text){
+-  if(/吗|[?？]|如果|要是|等到|稍后|待会|放回|放到|放在.*去/.test(text))return false;
++  if(passRequest(text))return true;
++  if(/如果|要是|等到|稍后|待会|放回|放到|放在.*去|别拿|别取|不用|不要/.test(text))return false;
++  if(/吗|[?？]/.test(text)){
++    return /(?:你能不能|能不能|你能|可以|麻烦你|帮我|替我|请你).{0,6}(?:拿|取).{0,6}杯|(?:请你|帮我|替我).{0,5}杯.{0,4}(?:拿|取)/.test(text);
++  }
+   return /杯.{0,5}在.{0,4}[桌台]|[桌台].{0,5}有.{0,4}杯|(?:拿|取).{0,6}杯|杯.{0,4}(?:拿|取)/.test(text);
+ }
+ 
+diff --git a/npc/npc-web/src/interaction/cupControl.js b/npc/npc-web/src/interaction/cupControl.js
+index d72f7ad..ec0d9f1 100644
+--- a/npc/npc-web/src/interaction/cupControl.js
++++ b/npc/npc-web/src/interaction/cupControl.js
+@@ -78,7 +78,20 @@ export function createCupControl({body,scene,interactions,navigation,occupied,vi
+       if(!pickup && (moving() || !clearPath()))return cancel(false,'接触时站位或通路改变，已停止');
+       if(s.phase==='abort')return end('failed',s.reason);
+       if(s.phase==='done' && s.elapsed>(pickup?1.35:0.45)){
+-        if(scene.holder===job.to && s.count===1)return end('completed',pickup?'已从台座拿起杯子':'已交接');
++        if(scene.holder===job.to && s.count===1){
++          const pass=pickup && job.passAfter && job.target===scene.id && !body.movingByKey;
++          const target=job.target;
++          end('completed',pickup?'已从台座拿起杯子':'已交接');
++          if(pass && scene.holder==='npc' && scene.id===target){
++            job={source:'mock',chosen:'transfer',target,from:'npc',to:'player'};
++            navigation?.begin();
++            joined=auto.checked;
++            deadline=performance.now()+30000;
++            travelTime=adjusting=missing=0;resumable=false;
++            show('queued','已取杯，准备递给你','start');
++          }
++          return;
++        }
+         return end('failed','持有状态不符');
+       }
+       if(job.phase!==s.phase){
+diff --git a/npc/npc-web/src/interaction/intentScene.js b/npc/npc-web/src/interaction/intentScene.js
+index b792690..66978ea 100644
+--- a/npc/npc-web/src/interaction/intentScene.js
++++ b/npc/npc-web/src/interaction/intentScene.js
+@@ -86,7 +86,7 @@ export function createIntentScene({stage,rig,playerAvatar,interactions,reset}){
+   }
+   picker.onchange=()=>set(picker.value);
+   set('none');
+-  return {objects,update,set,binding,get stand(){return standPlaced?place:null;},get id(){return 'cup-'+version;},get distance(){return plan?.distance;},get holder(){return holder;},
++  return {cup,standMesh:stand,objects,update,set,binding,get stand(){return standPlaced?place:null;},get id(){return 'cup-'+version;},get distance(){return plan?.distance;},get holder(){return holder;},
+     get pose(){return {position:cup.position.toArray(),rotation:cup.quaternion.toArray(),
+       tilt:Math.acos(Math.min(1,up.clone().applyQuaternion(cup.quaternion).y))*180/Math.PI};}};
+ }
+diff --git a/npc/npc-web/src/link/inbox.js b/npc/npc-web/src/link/inbox.js
+index 506638d..e511113 100644
+--- a/npc/npc-web/src/link/inbox.js
++++ b/npc/npc-web/src/link/inbox.js
+@@ -55,7 +55,13 @@ export function createInbox() {
+       for (const e of batch.events) {
+         if (queue.length >= 16) break; // 暂停推进，余下的留给下一次拉取。
+         if (e?.session !== session || !Number.isSafeInteger(e.id) || e.id <= after || e.id > batch.latest) continue;
+-        const line = toPlayerLine(e);
++        const line = e.oneShot && e.kind==='motion' && e.actions?.length
++          ? {text:'', actions:[]} : toPlayerLine(e);
++        if(line && (e.oneShot || e.kind!=='motion') && e.actions.length){
++          line.observation='同时观察到：'+e.actions.join('，').slice(0,300);
++          if(e.oneShot && e.analysis?.interpretation)line.observation+='。推测：'+String(e.analysis.interpretation).slice(0,140);
++        }
++        if(line && e.oneShot)line.ticket=e.session+"/"+e.id;
+         if (line) queue.push({ line, kind: e.kind, id: e.id });
+         else skipped++;
+         after = e.id;
+diff --git a/npc/npc-web/src/link/panel.js b/npc/npc-web/src/link/panel.js
+index 8e0ec1c..f02abcc 100644
+--- a/npc/npc-web/src/link/panel.js
++++ b/npc/npc-web/src/link/panel.js
+@@ -3,7 +3,7 @@ import { createInbox } from './inbox.js';
+ const kinds = { text: '文字', motion: '动作', voice: '语音转写' };
+ const headers = { 'X-NPC-Link': 'v1' };
+ 
+-export function connectPlayer({ demo, ready, play }) {
++export function connectPlayer({ demo, ready, play, mode, responding }) {
+   const box = document.createElement('section');
+   box.id = 'player-link';
+   box.innerHTML = '<strong></strong><span role="status"></span><small></small><button type="button" hidden></button>';
+@@ -13,6 +13,31 @@ export function connectPlayer({ demo, ready, play }) {
+   status.textContent = '正在连接…';
+   const inbox = createInbox();
+   let playing = false, sending = false, requested = 0, count = 0;
++  const host = 'http://127.0.0.1:4180';
++  const notify = data => parent.postMessage({type:'semantic-state',...data},host);
++  let online=false,completed='',failed=false,received='',session='';
++  const available=()=>online && !playing && !inbox.pending && ready();
++  if(!demo && parent!==window){
++    window.addEventListener('message',async e=>{
++      const packet=e.data;
++      if(e.origin!==host || e.source!==parent || packet?.type!=='semantic-turn')return;
++      const {ticket,observation}=packet;
++      if(!available() || typeof observation!=='string' || !observation.trim() ||
++          observation.length>600 || Math.abs(Date.now()-packet.at)>1500){
++        notify({ticket,result:'busy'});return;
++      }
++      playing=true;
++      notify({ticket,result:'accepted'});
++      last.textContent='视觉 · '+observation;
++      try {
++        const turn={text:'',actions:[],observation};
++        await play(turn);
++        count++;
++        notify({ticket,result:turn.failed?'failed':'done'});
++      } catch {notify({ticket,result:'failed'});}
++      finally {playing=false;}
++    });
++  }
+   async function request(path, method = 'GET') {
+     const response = await fetch('/__npc_input' + path, { headers, method, cache: 'no-store' });
+     const data = await response.json();
+@@ -35,13 +60,19 @@ export function connectPlayer({ demo, ready, play }) {
+     last.textContent = '#' + id + ' ' + kinds[kind] + ' · ' +
+       [...line.actions.map(a => a.label), line.text].filter(Boolean).join(' · ');
+     try { await play(line); count++; }
+-    catch { last.textContent = '本次播放失败，请检查角色与页面状态'; }
+-    finally { playing = false; }
++    catch { line.failed=true;last.textContent = '本次播放失败，请检查角色与页面状态'; }
++    finally { if(line.ticket){completed=line.ticket;failed=!!line.failed;} playing = false; }
+   }
+   async function poll() {
+     try {
+       const data = await request(inbox.path);
++      if(session!==data.session){
++        session=data.session;
++        received=completed='';
++      }
+       inbox.ingest(data);
++      for(const e of data.events??[])if(e.oneShot)received=e.session+'/'+e.id;
++      online=true;
+       void dispatch();
+       const waiting = playing || inbox.pending || !ready();
+       status.textContent = (waiting ? '处理中' : '已连接') + ' · 已处理 ' + count +
+@@ -53,10 +84,16 @@ export function connectPlayer({ demo, ready, play }) {
+         button.textContent = '发送模拟' + kinds[data.mock];
+       }
+     } catch (error) {
++      online=false;
+       button.disabled = true;
+       status.textContent = error.message === 'failed' ? '模拟器未启动，请检查 4180 端口和 Python 后重启' :
+         error.message === 'starting' ? '模拟器准备中…' : '等待 4180 服务 · 自动重连中';
+     } finally {
++      if(!demo){
++        const source=mode?.()==='llm'?'API':'Mock';
++        title.textContent='玩家输入 v1 · '+source;
++        if(parent!==window)notify({ready:available(),online,source,session,received,completed,failed,responding:playing || responding()});
++      }
+       setTimeout(poll, 160);
+     }
+   }
+diff --git a/npc/npc-web/src/main.js b/npc/npc-web/src/main.js
+index 646b2f2..bb3eefc 100644
+--- a/npc/npc-web/src/main.js
++++ b/npc/npc-web/src/main.js
+@@ -1,3 +1,5 @@
++import {createRoom} from './interaction/room.js';
++import { neuralVoice } from './play/neuralVoice.js';
+ /**
+  * 主入口：把舞台 / 角色 / 编译器 / 播放器 / 大脑 / 语音 串成一条回路
+  *
+@@ -37,6 +39,7 @@ import { createStage, createPartition } from './stage.js';
+ import { createUI, localProfile } from './ui.js';
+ import { loadVRM, readMeta, inspect } from './avatar/load.js';
+ import { createRig } from './play/rig.js';
++import {createConversationMotion} from './play/conversationMotion.js';
+ import { createIdle } from './play/idle.js';
+ import { createPlayer } from './play/player.js';
+ import { connectPlayer } from './link/panel.js';
+@@ -98,7 +101,7 @@ const AVATAR_URL = samples ? '/__sample/'+samples[0]+'.vrm' : '/avatar.vrm';
+ async function main() {
+   const demo = import.meta.env.MODE === 'npc-demo';
+   const linked = import.meta.env.DEV && (demo || import.meta.env.MODE === 'npc-link');
+-  const ui = createUI(linked ? null : await localProfile(), linked);
++  const ui = createUI(linked ? null : await localProfile(), linked, linked && !demo);
+   const stage = createStage(document.getElementById('view'));
+ 
+   ui.boot('正在加载 VRM', samples ? `NPC ${samples[0]} · 玩家 ${samples[1]}` : '正在加载两具角色…');
+@@ -112,7 +115,7 @@ async function main() {
+     // 详见 play/playerAvatar.js 顶部。
+     [vrm, playerVrm] = await Promise.all([
+       loadVRM(AVATAR_URL, (msg) => ui.boot('正在加载 VRM', msg)),
+-      samples ? loadVRM('/__sample/'+samples[1]+'.vrm') : loadVRM(AVATAR_URL),
++      samples ? loadVRM('/__sample/'+samples[1]+'.vrm') : loadVRM('/player-preview.vrm'),
+     ]);
+   } catch (e) {
+     console.error(e);
+@@ -308,6 +311,7 @@ async function main() {
+ 
+   /* ── 其余组件 ── */
+   const idle = createIdle();
++  const beats=createConversationMotion();
+   /**
+    * idle 开关（呼吸 / 眨眼 / 视线微跳）。
+    *
+@@ -335,13 +339,14 @@ async function main() {
+   /** S3：先于 brain 创建，注入进去（见上方 recallTrigger 处的说明） */
+   const memory = createMemory({ clock: () => performance.now() / 1000 });
+ 
+-  const tts = createTTS({ enabled: ui.settings.tts !== false });
++  const tts = neuralVoice(createTTS({ enabled: ui.settings.tts !== false }), linked && !demo && parent !== window);
+   /* 口型跟随：由 TTS 的逐词边界驱动（见 play/lipsync.js）。
+    * 旧做法是把音节铺在**估算时长**上 —— 实测 SAPI 说一句话比估算长 30%+，
+    * 结果是"声音还在响，嘴已经闭上了"。 */
+   const lipsync = createLipsync({ seed: 7 });
+   // P4：Chrome 第一次 speak 才加载语音引擎，先无声叫醒它（见 play/tts.js 的 warmup）
+-  setTimeout(() => tts.warmup(), 700);
++  if(linked)window.addEventListener('pointerdown',()=>tts.warmup(),{once:true});
++  else setTimeout(() => tts.warmup(), 700);
+ 
+   const brain = createBrain({
+     persona,
+@@ -462,6 +467,7 @@ async function main() {
+       return;
+     }
+     initiative.clear();
++    room.reset();
+     body.teleport(0,1.6,Math.PI);
+     sceneReader.reset();
+     readout.textContent='已就位，可以输入（伸手）可以吗？';
+@@ -559,6 +565,11 @@ async function main() {
+     },
+   });
+   let queuedGesture=null;
++  const room=createRoom({stage,body,avatar:playerAvatar,cups:intentScene,
++    busy:()=>frozen || busy || playerCup.active || cupControl.active || interactions.active || playerGesture.playing,
++    blocked:at=>occluder.query(new THREE.Vector3(body.pos.x,.75,body.pos.z),new THREE.Vector3(at.x,.75,at.z)),
++    send:text=>handleSend(text),notice:text=>showNote(text)});
++  if(linked && !demo && parent!==window)intentScene.set('stand');
+   const cupBar=document.getElementById('cup-actions');
+   const heldButton=k=>document.getElementById('held-'+k);
+   for(const [key,text] of Object.entries({hold:'（递水）',offer:'（递杯）给你。',place:'（放下杯子）',take:'（拿起杯子）',cancel:'（收回手）'})){
+@@ -605,6 +616,12 @@ async function main() {
+       return false;
+     }
+     if (!line.text && !line.actions.length && !line.cupAction) return false;
++    if(room.mode!=='idle' && (line.cupAction==='take'||line.cupAction==='place')){
++      if((line.cupAction==='take' && intentScene.holder==='stand') ||
++         (line.cupAction==='place' && intentScene.holder==='player')){
++        room.action('cup');return true;
++      }
++    }
+     if(line.actions.some(a=>a.offer) && intentScene.holder!=='player'){
+       showNote('请先拿起台座上的杯子，或在杯子位置选择玩家右手。',true);return false;
+     }
+@@ -649,7 +666,7 @@ async function main() {
+     // 她一开口……不对，是你一开口。听觉是全向的，就算你站在她背后，
+     // 门控也要给出 heard —— 这是 M2 里唯一能验证"声音穿透视野"的地方。
+     if (playerText) body.markSpeaking(2.6);
+-    busy = !!playerText;
++    busy = !!playerText || !!line.observation;
+     ui.setBrainStatus(line.actions.length ? '正在播放你的动作…' : '思考中…');
+ 
+ 
+@@ -762,7 +779,7 @@ async function main() {
+       // 垫音**不带** queue：新回合第一条要能把上一轮还没播完的真话掐掉
+       speak: (text, opts) => tts.speak(text, { volume: 0.8, rate: 1.02 }, opts),
+       maxCount: 1,
+-      enabled: () => tts.enabled && brain.mode === 'llm',
++      enabled: () => tts.enabled && !tts.neural && brain.mode === 'llm',
+       onFirstSound: () => {
+         if (firstSoundMs == null) {
+           firstSoundMs = Math.round(performance.now() - submitAt);
+@@ -838,7 +855,7 @@ async function main() {
+         if(signal==='pause')cupControl.pause();
+         if(signal==='ready')cupControl.resume();
+       }
+-      if(!playerText){
++      if(!playerText && !line.observation){
+         // 纯动作只做感知，不制造对白、听觉事件或模型请求。
+         const hand=assessHand('',gesture,presence,world);
+         showReading(world,hand && resolveHand(hand,'mock'));
+@@ -874,7 +891,7 @@ async function main() {
+       let seamMs = null;
+       /** 这一回合最终由谁产出。**不能**闭包引用 `result` —— onPartial 在
+        *  `await brain.think` 返回之前就跑，那时 `result` 还在 TDZ 里。 */
+-      let sourceKind = null;
++      let sourceKind = null, failureKind = null;
+ 
+       /* 状态栏统一从这里写。
+        * 以前是两处各写各的（onStart 写「首声」、同步代码写「LLM」），先后不定；
+@@ -888,7 +905,7 @@ async function main() {
+         if (planMs != null) parts.push(`${sourceKind === 'mock' ? '规则' : 'LLM'} ${planMs} ms`);
+         if (!parts.length) return; // mock 首次出声前没有可报的，别把「思考中…」冲掉
+         const isFallback = sourceKind === 'fallback';
+-        ui.setBrainStatus(parts.join(' · ') + (isFallback ? '（退回安全计划）' : ''), isFallback);
++        ui.setBrainStatus(parts.join(' · ') + (isFallback ? (failureKind==='timeout'?'（对话 API 超时）':failureKind==='network'?'（对话 API 请求失败）':'（回复格式异常）') : ''), isFallback);
+       };
+ 
+       /* 说这句真话 —— 早播与正常两路共用这一处。
+@@ -900,11 +917,13 @@ async function main() {
+        *     若以 speak() 调用时刻为原点，整句口型会提前几十到几百毫秒。
+        */
+       const speakLine = (text, prosody, early, mind, behavior) => {
++        if (!tts.neural || !tts.enabled) beats.speak(text);
+         tts.speak(text, prosody, {
+           queue: true,
+           onStart: () => {
+             if (!turns.isCurrent(myTurn)) return;
+             const at = performance.now();
++            if (tts.neural) beats.speak(text);
+             if (firstSoundMs == null) {
+               firstSoundMs = Math.round(at - submitAt);
+               console.log('[p4] 首次出声', firstSoundMs, early ? 'ms（流式早播）' : 'ms');
+@@ -961,8 +980,10 @@ async function main() {
+ 
+       const previous = behaviorPlayer.last;
+       const result = await brain.think(playerText, {
++        localCommands:true, requestBudgetMs:12000,
++        observation: line.observation,
+         isCurrent: () => turns.isCurrent(myTurn),
+-        behavior: { invitation,waiting,scene:{...behaviorScene(),world,exchange:{ready:cupControl.ready()}}, liveObjects:()=>senseWorld(null,locateCup).objects, mood, last:previous && (previous.chosen + '/' + previous.stage) },
++        behavior: { invitation,waiting,scene:{...behaviorScene(),world,exchange:{holder:intentScene.holder,ready:cupControl.ready() && !room.seated,allowSpeech:playerAvatar.visible && presence?.seen!==false,issue:room.seated?'请先站起来接杯子。':navigation.issue()}}, liveObjects:()=>senseWorld(null,locateCup).objects, mood, last:previous && (previous.chosen + '/' + previous.stage) },
+         gesture,
+         presence,
+         onInterpret: cue => {
+@@ -1019,7 +1040,8 @@ async function main() {
+       console.log('[p4] 垫音', filler.stats.count, '条（词表见 play/filler.js）');
+       const prosody = plan.utterance?.prosody ?? {};
+ 
+-      sourceKind = result.source;
++      if(line.observation && result.failure)line.failed=true;
++      sourceKind = result.source; failureKind=result.failure;
+       reportStatus();
+ 
+       /* 流式早播过就不再开口。这里**不能**"再说一遍最终计划的台词" ——
+@@ -1240,7 +1262,7 @@ async function main() {
+     onModeChange: (s) => {
+       disableInitiative();
+       brain.setMode(s.mode);
+-      brain.setLLMConfig({ endpoint: s.endpoint, model: s.model, apiKey: s.apiKey });
++      brain.setLLMConfig({ endpoint: s.endpoint, model: s.model, apiKey: s.apiKey, sessionSignal:s.sessionSignal });
+       ui.setBrainStatus(s.mode === 'mock' ? '规则大脑就绪' : s.local ? '本地配置已就绪' : '手动模式，请填写并保存');
+     },
+     onSaveSettings: () => {
+@@ -1248,7 +1270,7 @@ async function main() {
+       // 保存后立刻生效
+       const s = ui.settings;
+       brain.setMode(s.mode);
+-      brain.setLLMConfig({ endpoint: s.endpoint, model: s.model, apiKey: s.apiKey });
++      brain.setLLMConfig({ endpoint: s.endpoint, model: s.model, apiKey: s.apiKey, sessionSignal:s.sessionSignal });
+     },
+     onDownloadLog: () => {
+       recorder.download();
+@@ -1285,6 +1307,7 @@ async function main() {
+       ui.setBrainStatus('喊了一声 —— 看她有没有「听见」（看面板的 ♪）');
+     },
+     onProxyReset: () => {
++      room.reset();
+       body.reset();
+       ui.setBrainStatus('玩家回到出生点');
+     },
+@@ -1323,15 +1346,19 @@ async function main() {
+ 
+   bindRehearsal({ motor:rig.motor, ui, player, tts, lipsync, director, busy: () => busy });
+ 
++  // The camera and semantic controls live in the outer window.
++  if (parent !== window) window.addEventListener('message', e => {
++    if (e.source !== parent || e.origin !== 'http://127.0.0.1:4180' || e.data?.type !== 'npc-panel') return;
++    if (['mock','api'].includes(e.data.page)) uiCtl.toggleDebug(e.data.page);
++  });
+   /* ── 快捷键 ── */
+   window.addEventListener('keydown', (e) => {
+     // 输入框里按空格不算快捷键
+     const inInput = document.activeElement === ui.el.input;
+ 
+-    // 调试面板从 D 改成 F2：WASD 要拿来走路，D 早就不是空闲键了
+-    if (e.key === 'F2') {
++    if (e.key === 'F2' || e.key === 'F3') {
+       e.preventDefault();
+-      uiCtl.toggleDebug();
++      if (!e.repeat) uiCtl.toggleDebug(e.key === 'F3' ? 'api' : 'mock');
+       return;
+     }
+     if (e.isComposing || e.ctrlKey || e.metaKey) return;
+@@ -1440,9 +1467,10 @@ async function main() {
+ 
+     /* ── 玩家代理：先走位 / 转身，门控才拿得到新的位置 ── */
+     const typing = document.activeElement?.tagName === 'INPUT';
++    room.update(dt);
+     body.update(dt, {
+-      enabled: !typing,
+-      approach:playerCup.approach,
++      enabled: !typing && !room.seated,
++      approach:room.seated ? null : playerCup.approach || room.approach,
+       // 转身用真实帧间隔（夹 0.25 防切标签跳变），移动平滑仍用夹过的 dt
+       turnDt: Math.min(0.25, rawDt),
+     });
+@@ -1714,9 +1742,14 @@ async function main() {
+             clear:playerAvatar.visible && seenEntry?.seen && seenEntry.visibility==='clear'});
+         }
+       }
++      const conversation=beats.mix(playback.gestureBones??{},dt,{
++        idle:idleOn, talking:tts.speaking || player.playing && player.state.source==='dialogue',
++        occupied:!linked || interactions.active || rig.reach.active || cupControl.active ||
++          intentScene.holder==='npc' || !!npcWait.active || player.playing && player.state.source!=='dialogue'
++      });
+       interactions.apply({
+         dt,
+-        gestureBones: npcWait.mix(playback.gestureBones??{},dt),
++        gestureBones: npcWait.mix(conversation,dt),
+         idleBones: idleSample.bones,
+         restHands: idleSample.restHands,
+         expressions: playback.expressions,
+@@ -1853,7 +1886,9 @@ async function main() {
+     demo,
+     ready: () => !document.hidden && !frozen && !busy && !player.playing && !tts.speaking &&
+       !playerGesture.playing && !playerCup.active && !interactions.active && !cupControl.active &&
+-      !ui.el.input.value.trim() && brain.mode === 'mock',
++      !ui.el.input.value.trim() && (!demo || brain.mode === 'mock'),
++    responding: () => busy || player.playing || tts.speaking,
++    mode: () => brain.mode,
+     // 已结构化的输入不再交给语 C 解析器，括号里的原话不触发操作。
+     play: sendLine,
+   });
+@@ -1862,7 +1897,7 @@ async function main() {
+   window.__npc = {
+     interactions,
+     get behavior() { return structuredClone(behaviorPlayer.last); },
+-    intentScene,playerCup,
++    intentScene,playerCup,room,
+     get initiative(){return structuredClone(initiative.snapshot());},
+     get waiting(){return npcWait.snapshot();},
+     get lastWait(){return structuredClone(npcWait.last);},
+diff --git a/npc/npc-web/src/play/body.js b/npc/npc-web/src/play/body.js
+index 1eb2038..f503813 100644
+--- a/npc/npc-web/src/play/body.js
++++ b/npc/npc-web/src/play/body.js
+@@ -36,7 +36,7 @@ import * as THREE from 'three';
+ import { D2R, wrapYaw, wishDirOf, forwardOf, faceYawTo } from './heading.js';
+ 
+ const MOVE_KEYS = new Set([
+-  'KeyW', 'KeyS', 'KeyQ', 'KeyE', 'KeyA', 'KeyD', 'ShiftLeft', 'ShiftRight',
++  'ArrowUp', 'ArrowDown', 'KeyW', 'KeyS', 'KeyQ', 'KeyE', 'KeyA', 'KeyD', 'ShiftLeft', 'ShiftRight',
+ ]);
+ 
+ /**
+@@ -62,7 +62,7 @@ export function stepMotion(yaw, held, dt, cfg = {}) {
+   const nextYaw = wrapYaw(yaw + turn * turnSpeed * D2R * dt);
+ 
+   // f = 前(+W) 后(−S)；s = 角色右(+E) 左(−Q)
+-  const f = (has('KeyW') ? 1 : 0) - (has('KeyS') ? 1 : 0);
++  const f = ((has('KeyW') || has('ArrowUp')) ? 1 : 0) - ((has('KeyS') || has('ArrowDown')) ? 1 : 0);
+   const s = (has('KeyE') ? 1 : 0) - (has('KeyQ') ? 1 : 0);
+   const dir = wishDirOf(nextYaw, f, s);
+   const speed = (f || s)
+@@ -232,12 +232,20 @@ export function createBody({
+     if (!MOVE_KEYS.has(e.code)) return;
+     const el = e.target;
+     // 在输入框里打 "wasd" 不能把人走出去
+-    if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
++    if (el && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
++    if(e.code.startsWith('Arrow'))e.preventDefault();
+     held.add(e.code);
+   };
+   const onKeyUp = (e) => held.delete(e.code);
+   const onBlur = () => held.clear(); // 切窗口回来不能一直往前走
+ 
++  function forwarded(e){
++    if(e.origin!=='http://127.0.0.1:4180' || e.source!==window.parent || e.data?.type!=='npc-move')return;
++    const {code,down}=e.data;
++    if(code==='clear')onBlur();
++    else if(MOVE_KEYS.has(code)){if(down)held.add(code);else held.delete(code);}
++  }
++  window.addEventListener('message',forwarded);
+   window.addEventListener('keydown', onKeyDown);
+   window.addEventListener('keyup', onKeyUp);
+   window.addEventListener('blur', onBlur);
+@@ -262,9 +270,14 @@ export function createBody({
+     wish.set(step.wish.x, 0, step.wish.z);
+ 
+     if(o.approach && held.size===0){
+-      const delta=wrapYaw(Math.PI-yaw);
+-      yaw=wrapYaw(yaw+Math.max(-3*dt,Math.min(3*dt,delta)));
+-      wish.set(o.approach.x-pos.x,0,o.approach.z-pos.z).multiplyScalar(4).clampLength(0,0.92);
++      const dx=o.approach.x-pos.x,dz=o.approach.z-pos.z;
++      const distance=Math.hypot(dx,dz);
++      // Turn in place first. Only align with the object after arriving.
++      const heading=distance>.012?Math.atan2(dx,dz):(o.approach.yaw??Math.PI);
++      const delta=wrapYaw(heading-yaw);
++      yaw=wrapYaw(yaw+THREE.MathUtils.clamp(delta,-3.6*dt,3.6*dt));
++      const facing=THREE.MathUtils.smoothstep(Math.cos(delta),.68,.99);
++      wish.set(dx,0,dz).multiplyScalar(5).clampLength(0,1.08).multiplyScalar(distance>.012?facing:1);
+     }
+ 
+     /* 一阶平滑：起步和刹车都有一点惯性，vel 才像"在动"而不是布尔开关 */
+@@ -340,6 +353,7 @@ export function createBody({
+   }
+ 
+   function dispose() {
++    window.removeEventListener('message',forwarded);
+     window.removeEventListener('keydown', onKeyDown);
+     window.removeEventListener('keyup', onKeyUp);
+     window.removeEventListener('blur', onBlur);
+diff --git a/npc/npc-web/src/play/exchangeLab.js b/npc/npc-web/src/play/exchangeLab.js
+index 3f217f5..c8c3291 100644
+--- a/npc/npc-web/src/play/exchangeLab.js
++++ b/npc/npc-web/src/play/exchangeLab.js
+@@ -62,7 +62,7 @@ export function createExchangeLab({ stage, rig, playerAvatar, body, stance, play
+     if(j.paired) {
+       player.reach.reset();
+       playerStance.reset();
+-      if(j.space){playerAvatar.root.position.set(body.pos.x,0,body.pos.z);playerAvatar.root.rotation.y=playerAvatar.alignY+body.yaw;playerAvatar.root.updateMatrixWorld(true);}
++      if(j.space){playerAvatar.root.position.set(body.pos.x,0,body.pos.z);playerAvatar.orient(body.yaw);playerAvatar.root.updateMatrixWorld(true);}
+       const {x,z,yaw,visible}=j.saved;
+       if(!j.binding){
+         body.teleport(x,z,yaw);
+diff --git a/npc/npc-web/src/play/playerAvatar.js b/npc/npc-web/src/play/playerAvatar.js
+index 160ef66..e76e05d 100644
+--- a/npc/npc-web/src/play/playerAvatar.js
++++ b/npc/npc-web/src/play/playerAvatar.js
+@@ -163,6 +163,10 @@ export function createPlayerAvatar(vrm, opts = {}) {
+   // alignToForward 在 loadVRM 里已经把模型转到朝 +Z，并把这个旋转写在
+   // root.rotation.y 上。之后的"面向她"要**叠加**在它上面，不能覆盖。
+   const alignY = root.rotation.y;
++  // Euler XYZ has two representations beyond 90 degrees. Never retain old X/Z
++  // components after the reach stance restores a quaternion.
++  const alignment=root.quaternion.clone(), upAxis=new THREE.Vector3(0,1,0);
++  function orient(yaw){root.quaternion.setFromAxisAngle(upAxis,yaw).multiply(alignment);}
+ 
+   const tinted = tintMaterials(root, cfg.tint, cfg.tintAmount);
+ 
+@@ -241,6 +245,7 @@ export function createPlayerAvatar(vrm, opts = {}) {
+    * @param {{x:number,z:number}} [p.target] 兼容旧参数；朝向已改为吃 p.yaw，不再从位置反推
+    */
+   function frame(p) {
++    rig.legs?.restore();
+     const pos = p.pos;
+     // 朝向的唯一来源是 body.yaw。老调用方没传就退回"面向她"的取景值，
+     // 不让画面突然朝 +Z（会像人瞬间转了 75°）—— 但这个分支只作兜底。
+@@ -248,8 +253,9 @@ export function createPlayerAvatar(vrm, opts = {}) {
+       ? p.yaw
+       : faceYawTo(pos, p.target ?? { x: 0, z: 0 }, cfg.maxFaceDeg);
+     lastYaw = yaw;
+-    root.position.set(pos.x, 0, pos.z);
+-    root.rotation.y = alignY + yaw;
++    const sit=rig.legs?.seat || 0;
++    root.position.set(pos.x, 0, pos.z+.36*sit*sit*sit*(sit*(sit*6-15)+10));
++    orient(yaw);
+     footRing.position.set(pos.x, 0, pos.z);
+ 
+     if (!visible) return;
+@@ -283,6 +289,7 @@ export function createPlayerAvatar(vrm, opts = {}) {
+     opts.lookAtRig?.getHeadWorld(gazeTarget);
+     rig.apply({
+       dt: p.dt,
++      lowerBody:rig.legs,
+       gestureBones: bones,
+       // 不传 expressions / mouth / blink / saccade：玩家不说话、不做表情，
+       // 只做动作。表情管理器收到空对象就是全 0，不会留下上一帧的笑。
+@@ -317,6 +324,7 @@ export function createPlayerAvatar(vrm, opts = {}) {
+     get tinted() {
+       return tinted;
+     },
++    orient,
+     get alignY() {
+       return alignY;
+     },
+diff --git a/npc/npc-web/src/play/playerMotion.js b/npc/npc-web/src/play/playerMotion.js
+index dcf1c61..7a544a4 100644
+--- a/npc/npc-web/src/play/playerMotion.js
++++ b/npc/npc-web/src/play/playerMotion.js
+@@ -1,3 +1,4 @@
++import {playerLegs} from './playerLegs.js';
+ import { Vector3 } from 'three';
+ import { createBody } from './body.js';
+ import { createPlayerAvatar } from './playerAvatar.js';
+@@ -10,10 +11,12 @@ import { compilePlayerGesture, OBSERVED_GESTURES } from '../compile/playerGestur
+ import { featuresOfBones, prune, PHASES } from '../perceive/pose.js';
+ 
+ export function createPlayerMotion({vrm, scene, npc}) {
+-  const playerAvatar = createPlayerAvatar(vrm, {scene,lookAtRig:npc});
++  const playerAvatar = createPlayerAvatar(vrm, {scene,lookAtRig:npc,tintAmount:0});
+   const head = new Vector3();
+   const currentHeight = () => playerAvatar.rig.getHeadWorld(head).y / PERCEPTION.focusRatio;
+   const body = createBody({scene,height:currentHeight(),currentHeight});
++  const legs=playerLegs(vrm,body);
++  playerAvatar.rig.legs=legs;
+   const playerGesture = createGestureInput();
+   const observation = calibratePlayer(playerAvatar);
+   const pipeline = createPipeline({templates:observation.templates});
+diff --git a/npc/npc-web/src/play/reachStance.js b/npc/npc-web/src/play/reachStance.js
+index a926268..5648ccf 100644
+--- a/npc/npc-web/src/play/reachStance.js
++++ b/npc/npc-web/src/play/reachStance.js
+@@ -151,7 +151,7 @@ export function createReachStance(rig) {
+     const delta = walk ? horizontal(walk.point.clone().sub(home)) :
+       direction.multiplyScalar(Math.max(distance - standOff,0)).add(lateral).clampLength(0,0.76);
+     const before = offset.clone();
+-    const arrived=stride.advance(offset,delta,dt,walk ? Math.min(0.76,length*0.9) : 0.53);
++    const arrived=walk?.speed===0 ? false : stride.advance(offset,delta,dt,walk ? Math.min(0.76,length*0.9)*(walk.speed??1) : 0.53);
+     // 遇阻时同时清除剩余位移，解除遮挡后重新起步。
+     if (obstacle?.(home.clone().add(offset), home.clone().add(before))) {
+       offset.copy(before);
+@@ -217,7 +217,13 @@ export function createReachStance(rig) {
+   }
+   // 走到交接站位时，保留每一步的落脚、支撑脚和重心转移。站定后才让手臂接管。
+   function walkTo(point,heading,dt,obstacle){
+-    return update(null,dt,'both',obstacle,null,0,{point,yaw:heading});
++    const dx=point.x-root.position.x,dz=point.z-root.position.z;
++    const travel=Math.hypot(dx,dz)>.075;
++    const aim=travel?Math.atan2(dx,dz):heading;
++    const goal=aim+2*Math.PI*Math.round((yaw-aim)/(2*Math.PI));
++    const speed=travel?MathUtils.smoothstep(Math.cos(goal-yaw),.70,.98):1;
++    const arrived=update(null,dt,'both',obstacle,null,0,{point,yaw:goal,speed});
++    return !travel && arrived;
+   }
+   // 双人接触的站位由计划确定，骨盆和膝盖适应高度，脚跟留在原地。
+   function bend(amount,dt,coordinated=false,effort) {
+diff --git a/npc/npc-web/src/play/rig.js b/npc/npc-web/src/play/rig.js
+index 4881fd6..8a7f97d 100644
+--- a/npc/npc-web/src/play/rig.js
++++ b/npc/npc-web/src/play/rig.js
+@@ -389,6 +389,7 @@ export function createRig(vrm, opts = {}) {
+     stance?.apply(dt,gestureBones);
+     if(motor && reach.active)expressPosture(frame,reach,stance,gestureBones);
+     reach?.apply(dt,p.restHands,gestureBones);
++    p.lowerBody?.apply(dt,p.lowerBody.seat || 0);
+     vrm.update(dt);
+     reach?.measure();
+   }
+diff --git a/npc/npc-web/src/play/tts.js b/npc/npc-web/src/play/tts.js
+index dcb3f2c..2041555 100644
+--- a/npc/npc-web/src/play/tts.js
++++ b/npc/npc-web/src/play/tts.js
+@@ -25,6 +25,9 @@ function pickChineseVoice(preferFemale = true) {
+   const zh = voices.filter((v) => /^zh(-|_)?/i.test(v.lang) || /chinese|中文|普通话/i.test(v.name));
+   if (!zh.length) return null;
+   if (preferFemale) {
++    const bright = zh.find(v=>/yaoyao|遥遥|瑶瑶/i.test(v.name) && v.localService)
++      ?? zh.find(v=>/huihui|慧慧|晓晓|xiaoxiao/i.test(v.name) && v.localService);
++    if(bright)return bright;
+     const female = zh.find((v) => /female|女|Xiaoxiao|Yaoyao|Huihui|Tingting/i.test(v.name));
+     if (female) return female;
+   }
+@@ -83,9 +86,9 @@ export function createTTS(opts = {}) {
+       u.lang = voice?.lang ?? 'zh-CN';
+ 
+       // 浏览器 rate 的可用范围比我们的 0.5~2 窄，夹一下
+-      u.rate = Math.min(1.6, Math.max(0.6, prosody.rate ?? 1));
++      u.rate = Math.min(1.6, Math.max(0.6, (prosody.rate ?? 1)*1.06));
+       // pitch_shift ∈ [-1,1] → 浏览器 pitch ∈ [0.4, 1.8]
+-      u.pitch = Math.min(1.8, Math.max(0.4, 1 + (prosody.pitch_shift ?? 0) * 0.8));
++      u.pitch = Math.min(1.8, Math.max(0.4, 1.13 + (prosody.pitch_shift ?? 0) * 0.65));
+       u.volume = Math.min(1, Math.max(0, prosody.volume ?? 0.95));
+ 
+       let settled = false;
+diff --git a/npc/npc-web/src/style.css b/npc/npc-web/src/style.css
+index 951f6ca..d4721c6 100644
+--- a/npc/npc-web/src/style.css
++++ b/npc/npc-web/src/style.css
+@@ -457,3 +457,14 @@ kbd {
+ #player-link small:empty { display: none; }
+ #player-link button:not([hidden]) { margin-top: 4px; background: #275993; color: white; }
+ #player-link button:disabled { opacity: .6; }
++
++.debug [hidden] { display:none !important }
++.panel-nav { display:flex; gap:6px; position:sticky; top:-14px; z-index:2; padding:12px 0; margin:-14px 0 16px; background:#141821; border-bottom:1px solid var(--line) }
++.panel-nav button { flex:1; border:1px solid var(--line); background:#1d2330; color:#b7c4d6; padding:9px 4px; border-radius:7px; cursor:pointer }
++.panel-nav button[aria-pressed=true] { color:#e1efff; background:#203957; border-color:#4977a8 }
++.panel-nav #panel-close { flex:0 0 32px; font-size:16px }
++.panel-key { background:none; border:0; padding:0; color:inherit; font:inherit; cursor:pointer; pointer-events:auto }
++.panel-key:hover { color:var(--accent) }
++.api-note { line-height:1.75; color:#bfcee1; padding:12px; background:#1b2635; border-radius:9px; margin-top:16px }
++#mode-state { color:var(--good); flex:1 }
++#api-settings .row-actions { flex-wrap:wrap }
+diff --git a/npc/npc-web/src/ui.js b/npc/npc-web/src/ui.js
+index 7f93329..8e8ce08 100644
+--- a/npc/npc-web/src/ui.js
++++ b/npc/npc-web/src/ui.js
+@@ -1,3 +1,4 @@
++import {bindConnection} from "./localConnection.js";
+ import { describeGesture } from './brain/gestureContext.js';
+ 
+ /**
+@@ -48,7 +49,7 @@ export function saveSettings(s) {
+ 
+ const $ = (id) => document.getElementById(id);
+ 
+-export function createUI(profile = null, offlineOnly = false) {
++export function createUI(profile = null, offlineOnly = false, sessionAPI = false) {
+   const el = {
+     boot: $('boot'),
+     bootTitle: $('boot')?.querySelector('.boot-title'),
+@@ -95,8 +96,18 @@ export function createUI(profile = null, offlineOnly = false) {
+   };
+ 
+   let settings = offlineOnly
+-    ? { mode: 'mock', tts: false, debug: false, endpoint: '', model: '', apiKey: '' }
++    ? { mode: 'mock', tts: sessionAPI, debug: false, endpoint: '', model: '', apiKey: '' }
+     : loadSettings();
++  let session;
++  $('link-lock').hidden = !offlineOnly || sessionAPI;
++  $('api-toggle').hidden = offlineOnly && !sessionAPI;
++  if(sessionAPI){
++    el.brainMode.closest("label").hidden=true;
++    el.saveSettings.hidden=true;
++    el.llmEndpoint.placeholder="https://服务地址/v1";
++    el.llmKey.placeholder="输入本次联调使用的 API Key";
++  }
++  $('api-info').hidden = offlineOnly;
+   if (offlineOnly) {
+     el.brainMode.disabled = true;
+     el.saveSettings.disabled = true;
+@@ -108,20 +119,33 @@ export function createUI(profile = null, offlineOnly = false) {
+   const automatic = profile && settings.mode !== 'mock' && settings.local !== false;
+   el.brainMode.value = automatic ? 'local' : settings.mode === 'llm' && !settings.local ? 'llm' : 'mock';
+   function displaySource() {
++    const mock = el.brainMode.value === 'mock';
++    $('mode-state').textContent = mock ? '当前使用 Mock · 离线规则' : '当前使用 API · 对话可能计费';
++    $('use-mock').hidden = mock;
+     const local = el.brainMode.value === 'local';
+-    $('manual-connection').hidden = el.brainMode.value !== 'llm';
++    $('manual-connection').hidden = !sessionAPI && el.brainMode.value !== 'llm';
++    $('api-toggle').textContent = mock ? '启动 API' : '暂停 API';
+     for (const field of [el.llmEndpoint, el.llmModel, el.llmKey]) field.disabled = local;
+     el.llmEndpoint.value = local ? profile.host : manual.endpoint;
+     el.llmModel.value = local ? profile.model : manual.model;
+     el.llmKey.value = local ? '' : manual.apiKey;
+-    el.llmKey.placeholder = local ? '已加载 · 仅服务端使用' : 'sk-…';
+-    $('llm-source').textContent = offlineOnly ? '联调仅使用离线规则，未加载个人配置' : local ? '已载入 .llm.local.json · ' + profile.model
++    if(!sessionAPI) el.llmKey.placeholder = local ? '已加载 · 仅服务端使用' : 'sk-…';
++    $('llm-source').textContent = sessionAPI ? '兼容 OpenAI 的接口。开启后会向所填服务发送对话、动作语义和上下文，可能计费。配置加密保存到当前浏览器。刷新后默认暂停。' : offlineOnly ? '联调仅使用离线规则，未加载个人配置' : local ? '已载入 .llm.local.json · ' + profile.model
+       : profile ? '本地配置可用，可切换到 LLM（本地配置）' : '本地配置不可用，可使用规则或手动模式';
+   }
+   displaySource();
++  if(sessionAPI){
++    const status=document.createElement('div');
++    status.id='connection-storage';status.className='dim small';
++    const clear=document.createElement('button');
++    clear.id='forget-connection';clear.className='mini';clear.textContent='清除本机配置';
++    $('api-settings').append(status,clear);
++    void bindConnection([el.llmEndpoint,el.llmModel,el.llmKey],status,clear);
++  }
+   el.ttsToggle.checked = settings.tts !== false;
+   function showPanel(open) {
+     if (!open && el.debug.contains(document.activeElement)) document.activeElement.blur();
++    el.debug.inert = !open;
+     el.debug.classList.toggle('open', open);
+     $('app').classList.toggle('panel-open', open);
+     el.dock.classList.toggle('shifted', open);
+@@ -133,7 +157,8 @@ export function createUI(profile = null, offlineOnly = false) {
+     settings = {
+       ...settings,
+       local,
+-      mode: offlineOnly ? 'mock' : local ? 'llm' : el.brainMode.value,
++      mode: sessionAPI ? (session ? 'llm':'mock') : offlineOnly ? 'mock' : local ? 'llm' : el.brainMode.value,
++      sessionSignal:session?.signal,
+       endpoint: local ? LOCAL_ENDPOINT : el.llmEndpoint.value.trim(),
+       model: local ? profile.model : el.llmModel.value.trim(),
+       apiKey: local ? '' : el.llmKey.value.trim(),
+@@ -474,6 +499,7 @@ export function createUI(profile = null, offlineOnly = false) {
+   }
+ 
+   function setBrainStatus(msg, isError = false) {
++    $('local-status').textContent = msg;
+     el.brainStatus.textContent = msg;
+     el.brainStatus.style.color = isError ? 'var(--bad)' : 'var(--dim)';
+   }
+@@ -530,6 +556,34 @@ export function createUI(profile = null, offlineOnly = false) {
+       }
+     });
+ 
++    function switchAPI(enable) {
++      if(sessionAPI){
++        if(enable){
++          try {
++            const url = new URL(el.llmEndpoint.value.trim());
++            if(url.username || url.password || url.search || url.hash ||
++               !(url.protocol==='https:' || (url.protocol==='http:' && ['127.0.0.1','localhost','[::1]'].includes(url.hostname))))throw Error();
++          } catch {setBrainStatus('填写 HTTPS 接口地址或本机 HTTP 地址',true);return;}
++          if(!el.llmModel.value.trim() || !el.llmKey.value.trim()){
++            setBrainStatus('请填写模型名和 API Key',true);return;
++          }
++          session=new AbortController();
++        } else { session?.abort(); session=null; }
++        manual.endpoint=el.llmEndpoint.value.trim();
++        manual.model=el.llmModel.value.trim();
++        manual.apiKey=el.llmKey.value.trim();
++        el.brainMode.value=enable?'llm':'mock';
++        displaySource();
++        for(const field of [el.llmEndpoint,el.llmModel,el.llmKey])field.disabled=enable;
++        $("forget-connection").disabled=enable;
++        onModeChange?.(readSettings());
++        setBrainStatus(enable?'API 已启用 · 等待请求':'API 已暂停 · 使用 Mock');
++        return;
++      }
++      el.brainMode.value=enable?'llm':'mock';
++      el.brainMode.dispatchEvent(new Event('change'));
++    }
++    $('api-toggle').onclick=()=>switchAPI(el.brainMode.value==='mock');
+     el.brainMode.addEventListener('change', () => {
+       if (!settings.local) {
+         manual.endpoint = el.llmEndpoint.value;
+@@ -610,12 +664,28 @@ export function createUI(profile = null, offlineOnly = false) {
+       });
+     }
+ 
++    let currentPage = 'mock';
++    const tabs = document.querySelectorAll('[data-page]');
++    function selectPage(page) {
++      const api = page === 'api';
++      currentPage = page;
++      $('mock-tools').hidden = api;
++      $('api-settings').hidden = !api;
++      tabs.forEach(tab => tab.setAttribute('aria-pressed', String(tab.dataset.page === page)));
++      el.debug.scrollTop = 0;
++    }
++    function toggleDebug(page = 'mock') {
++      const open = !el.debug.classList.contains('open') || currentPage !== page;
++      if (open) selectPage(page);
++      showPanel(open);
++      onToggleDebug?.(open);
++    }
++    selectPage('mock');
++    tabs.forEach(tab => tab.addEventListener('click', () => toggleDebug(tab.dataset.page)));
++    $('panel-close').onclick = () => toggleDebug(currentPage);
++    $('use-mock').onclick = () => switchAPI(false);
+     return {
+-      toggleDebug() {
+-        const open = !el.debug.classList.contains('open');
+-        showPanel(open);
+-        onToggleDebug?.(open);
+-      },
++      toggleDebug,
+       /** 一键收起/展开感知可视化（线框 + 胶囊）。**不动玩家人形** ——
+        * 收起之后画面里应该剩下两个人在互动，而不是又退回一个胶囊 */
+       togglePerception() {
+diff --git a/npc/npc-web/src/play/conversationMotion.js b/npc/npc-web/src/play/conversationMotion.js
+new file mode 100644
+index 0000000..ec6dc9e
+--- /dev/null
++++ b/npc/npc-web/src/play/conversationMotion.js
+@@ -0,0 +1,48 @@
++import {compilePlayerGesture} from '../compile/playerGesture.js';
++import {sampleCompiled} from '../compile/compile.js';
++
++// Supplement vacant channels only. The authored plan and object interactions win.
++export function createConversationMotion(){
++  let clip=null, elapsed=0, strength=0, quiet=0, interval=4.5, speech=0, sequence=0;
++  const start=(token,amp,rate)=>{
++    clip=compilePlayerGesture(token,101,{rate,strength:1});
++    elapsed=0;strength=amp;
++  };
++  function speak(text){
++    if(!text)return;
++    quiet=0;
++    speech=Math.max(1.5,Math.min(16,[...text].length*.22));
++    const token=/你好|嗨|拜拜|再见/.test(text)?'wave':
++      /谢谢|放心|抱歉|我来/.test(text)?'hand_chest':
++      /不行|别急|不是|没有/.test(text)?'shake':
++      /厉害|太棒|真好/.test(text)?'thumbs_up':
++      /[？?]|怎么|为什么/.test(text)?'palm_up':'nod';
++    start(token,.8,1);
++  }
++  function mix(base,dt,{idle,talking,occupied}){
++    if(occupied){clip=null;quiet=speech=0;return base}
++    if(talking || speech>0){
++      quiet=0;speech=Math.max(0,speech-dt);
++      if(!clip && speech>.8)start(['palm_up','nod','hand_chest'][sequence++%3],.58,.96);
++    }else if(idle){
++      quiet+=dt;
++      if(!clip && quiet>interval){
++        quiet=0;interval=5+Math.random()*4;
++        start(['lean_forward','shrug','nod','lean_back'][sequence++%4],.35,.78);
++      }
++    }
++    if(!clip)return base;
++    elapsed+=dt;
++    const duration=clip.gestures[0].dur;
++    if(elapsed>=duration){clip=null;return base}
++    const extra=sampleCompiled(clip,elapsed*1000).bones;
++    const out={...base};
++    const fade=Math.min(1,elapsed/.16,(duration-elapsed)/.24);
++    for(const [bone,curves] of Object.entries(extra)){
++      if(base[bone]?.length)continue;
++      out[bone]=curves.map(c=>({...c,w:c.w*strength*fade}));
++    }
++    return out;
++  }
++  return {speak,mix};
++}
+diff --git a/npc/npc-web/src/localConnection.js b/npc/npc-web/src/localConnection.js
+new file mode 100644
+index 0000000..fa0ec1e
+--- /dev/null
++++ b/npc/npc-web/src/localConnection.js
+@@ -0,0 +1,61 @@
++// Device-local storage. No secret is put in a URL, project file or log.
++const dbName="npc-link-connection-v1";
++function result(req){
++  return new Promise((resolve,reject)=>{
++    req.onsuccess=()=>resolve(req.result);
++    req.onerror=()=>reject(req.error);
++  });
++}
++async function open(){
++  const req=indexedDB.open(dbName,1);
++  req.onupgradeneeded=()=>req.result.createObjectStore("connection");
++  return result(req);
++}
++async function write(db,value,slot){
++  const tx=db.transaction("connection","readwrite");
++  const store=tx.objectStore("connection");
++  if(value)store.put(value,slot);else store.delete(slot);
++  await new Promise((resolve,reject)=>{
++    tx.oncomplete=resolve;
++    tx.onabort=()=>reject(tx.error);
++  });
++}
++export async function bindConnection(fields, status, clear, slot="current", trigger=document.getElementById("api-toggle")){
++  let dirty=false, generation=0, key;
++  function display(text){status.textContent=text}
++  let db;
++  try{
++    db=await open();
++    const saved=await result(db.transaction("connection").objectStore("connection").get(slot));
++    if(saved){
++      key=saved.key;
++      const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:saved.iv},key,saved.cipher);
++      const data=JSON.parse(new TextDecoder().decode(plain));
++      if(!dirty && fields.every(el=>!el.value)){
++        fields.forEach((el,i)=>el.value=data[i]);
++        display("已恢复本机配置 · 点击启动后才调用");
++      }
++    }else key=await crypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
++  }catch{display("浏览器存储不可用，请允许本站存储");return}
++  async function save(){
++    dirty=true;
++    const revision=++generation;
++    const values=fields.map(el=>el.value.trim());
++    try{
++      const iv=crypto.getRandomValues(new Uint8Array(12));
++      const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode(JSON.stringify(values)));
++      if(revision!==generation)return;
++      await write(db,{key,iv,cipher},slot);
++      if(revision===generation)display("已加密保存到当前浏览器");
++    }catch{display("保存失败，请检查浏览器存储权限")}
++  }
++  fields.forEach(field=>field.addEventListener("input",save));
++  trigger.addEventListener("click",save);
++  clear.onclick=async()=>{
++    if(fields[0].disabled)return;
++    generation++;
++    fields.forEach(field=>field.value="");
++    try{await write(db,null,slot);display("本机配置已清除")}
++    catch{display("清除失败，请检查浏览器存储权限")}
++  };
++}
+diff --git a/npc/npc-web/src/play/neuralVoice.js b/npc/npc-web/src/play/neuralVoice.js
+new file mode 100644
+index 0000000..5b66b8d
+--- /dev/null
++++ b/npc/npc-web/src/play/neuralVoice.js
+@@ -0,0 +1,194 @@
++import { bindConnection } from '../localConnection.js';
++export function neuralVoice(system, joint) {
++  if (!joint) return system;
++  const label = document.querySelector('#tts-toggle').closest('label');
++  label.querySelector('span').textContent = 'NPC 语音';
++  const row = document.createElement('div');
++  row.className = 'row';
++  row.innerHTML = '<select aria-label="NPC 音色"><option value="G">G · IndexTTS 2.5 高兴</option><option value="Q">Q · VoxCPM2</option><option value="3">轻快 · 03</option><option value="5">柔和 · 05</option><option value="19">温暖 · 19</option><option value="36">俏皮 · 36</option><option value="system">系统语音</option></select><button type="button">试听</button><small></small>';
++  label.after(row);
++  const [select, button, status] = row.children;
++  row.style.flexWrap = 'wrap';
++  select.style.maxWidth = '70%';
++  const panel = document.createElement('div');
++  panel.innerHTML = '<h3>A · 千问茉兔 Momo</h3><label class="row">百炼北京站<input type="password" placeholder="DashScope API Key" autocomplete="off"></label><p class="api-note">独立于对话模型。启动后仅将 NPC 台词发送给阿里云合成，可能按量计费。密钥加密保存在此浏览器。</p><button type="button">启动茉兔</button> <button type="button">试听茉兔</button> <button type="button">清除密钥</button><div class="dim"></div>';
++  document.querySelector('#api-info').after(panel);
++  const secret = panel.querySelector('input');
++  const [toggle, audition, clear] = panel.querySelectorAll('button');
++  const hint = panel.querySelector('.dim');
++  bindConnection([secret], hint, clear, 'momo', toggle);
++  let online = false;
++  function mode(active) {
++    cancel();
++    online = active;
++    toggle.textContent = active ? '暂停茉兔' : '启动茉兔';
++    select.disabled = active;
++    hint.textContent = active ? '茉兔已启用' : '已切回本地';
++  }
++  toggle.onclick = () => {
++    if (!online && !secret.value.trim()) { hint.textContent = '请先填写百炼密钥'; return; }
++    mode(!online);
++  };
++  clear.addEventListener('click',()=>mode(false));
++  secret.addEventListener('input',()=>{ if (online) mode(false); });
++  audition.onclick = () => {
++    if (!online) { hint.textContent = '请先启动茉兔'; return; }
++    if (!system.enabled) { hint.textContent = '请先在 F2 开启语音'; return; }
++    button.click();
++  };
++  const key = 'npc.favorites.voice';
++  select.value = localStorage.getItem(key) || 'G';
++  if (!select.value) select.value = '3';
++  let generation = 0, pending = 0, current, duration, tail = Promise.resolve();
++  function cancel() {
++    generation++;
++    pending = 0;
++    current?.abort();
++    tail = Promise.resolve();
++    system.cancel();
++    status.textContent = '';
++  }
++  select.onchange = () => { cancel(); localStorage.setItem(key, select.value); };
++  button.onclick = () => {
++    if (!system.enabled) status.textContent = '请开启语音';
++    else speak('嗨，你来啦！今天想聊点什么呀？');
++  };
++  // One output device and a small memory-only cache. Never retain service keys or fallback results under G/Q.
++  const cache=new Map();
++  let context, lastEnd=-Infinity;
++  function unlock(){
++    if(!window.AudioContext)return;
++    context ??= new AudioContext({latencyHint:'interactive'});
++    if(context.state==='suspended')context.resume().catch(()=>{});
++  }
++  function warmup(){
++    if(!system.enabled)return;
++    if(select.value==='system')return system.warmup();
++    unlock();
++    if(!online && !pending)fetch('/__joint_voice',{
++      method:'POST',headers:{'Content-Type':'application/json'},
++      body:JSON.stringify({text:'好。',sid:3,speed:1.04}),signal:AbortSignal.timeout(10000)
++    }).then(r=>r.arrayBuffer()).catch(()=>{});
++  }
++  async function play(text, prosody, opts, signal) {
++    let started=false;
++    try {
++      const voice=online?'A':select.value;
++      const favorite=['G','Q','A'].includes(voice);
++      status.textContent='合成中';
++      if(online)hint.textContent='茉兔合成中';
++      unlock();
++      const ctx=context;
++      const resolveAudio=async id=>{
++        const tag=id+'|'+text;
++        if(id!=='A' && cache.has(tag))return cache.get(tag);
++        const remote=favorite && id===voice;
++        const response=await fetch(remote?'/__favorite_voice':'/__joint_voice',{
++          method:'POST',headers:{'Content-Type':'application/json'},
++          body:JSON.stringify(remote?{text,voice,key:online?secret.value.trim():undefined}:{text,sid:Number(id),speed:1.04}),
++          signal:AbortSignal.any([signal,AbortSignal.timeout(remote?48000:22000)])
++        });
++        if(!response.ok)throw Error(String(response.status));
++        const buffer=await ctx.decodeAudioData(await response.arrayBuffer());
++        if(id!=='A' && buffer.duration<12){
++          if(cache.size>=12)cache.delete(cache.keys().next().value);
++          cache.set(tag,buffer);
++        }
++        return buffer;
++      };
++      let backup=false, clip;
++      try{clip=await resolveAudio(voice);}
++      catch(error){
++        if(signal.aborted || !['G','Q'].includes(voice))throw error;
++        backup=true;
++        clip=await resolveAudio('3');
++      }
++      signal.throwIfAborted();
++      if(ctx.state!=='running')throw Error('点击窗口启用声音');
++      // Include real leading samples on a cold device. Copy every original sample, including sample zero.
++      const lead=ctx.currentTime-lastEnd>2 ? .14 : .025;
++      const offset=Math.ceil(clip.sampleRate*lead);
++      const data=ctx.createBuffer(clip.numberOfChannels,clip.length+offset,clip.sampleRate);
++      for(let channel=0;channel<clip.numberOfChannels;channel++)
++        data.copyToChannel(clip.getChannelData(channel),channel,offset);
++      const source=ctx.createBufferSource();
++      source.buffer=data;
++      source.connect(ctx.destination);
++      await new Promise((resolve,reject)=>{
++        const origin=ctx.currentTime+.012;
++        const audible=origin+offset/data.sampleRate;
++        let done=false, index=-1;
++        const bounds=[];
++        function finish(error){
++          if(done)return;
++          done=true;
++          clearInterval(timer);
++          clearTimeout(limit);
++          signal.removeEventListener('abort',abort);
++          source.onended=null;
++          try{source.stop();}catch{}
++          source.disconnect();
++          lastEnd=ctx.currentTime;
++          if(signal.aborted)return resolve();
++          if(error && !started)return reject(error);
++          duration=clip.duration*1000;
++          status.textContent=error?'播放中断':backup?voice+' 未就绪 · 已用 03':'播放完成';
++          if(online)hint.textContent=status.textContent;
++          resolve();
++          opts.onEnd?.({durationMs:duration,bounds});
++        }
++        const abort=()=>finish();
++        signal.addEventListener('abort',abort,{once:true});
++        const timer=setInterval(()=>{
++          const t=ctx.currentTime-audible;
++          if(t<0 || done)return;
++          if(!started){
++            started=true;
++            status.textContent=backup?voice+' 未就绪 · 备用 03':voice+' · 播放中';
++            if(online)hint.textContent='茉兔播放中';
++            opts.onStart?.();
++          }
++          const i=Math.min(text.length-1,Math.floor(text.length*t/clip.duration));
++          if(i===index)return;
++          index=i;
++          const ev={charIndex:i,charLength:1,atMs:t*1000};
++          bounds.push(ev);opts.onBoundary?.(ev);
++        },20);
++        const limit=setTimeout(()=>finish(Error('timeout')),data.duration*1000+4500);
++        source.onended=()=>finish();
++        try{source.start(origin);}catch(error){finish(error);}
++      });
++    } catch (e) {
++      if (!signal.aborted && !started) {
++        status.textContent = online ? '茉兔连接失败 · 系统备用' : select.value + ' 不可用 · 系统备用';
++        if (online) hint.textContent = '茉兔失败 ' + e.message + ' · 请检查北京站密钥和额度';
++        await system.speak(text, prosody, opts);
++      }
++    }
++  }
++  function speak(text, prosody = {}, opts = {}) {
++    if (!system.enabled || !text?.trim()) return Promise.resolve();
++    if (!opts.queue) cancel();
++    if (!online && select.value === 'system') return system.speak(text, prosody, opts);
++    const gen = generation;
++    pending++;
++    tail = tail.then(async () => {
++      if (gen !== generation) return;
++      current = new AbortController();
++      try { await play(text, prosody, opts, current.signal); }
++      finally { if (generation === gen) { pending--; current = null; } }
++    });
++    return tail;
++  }
++  return {
++    speak, cancel, warmup,
++    get neural() { return online || select.value !== 'system'; },
++    get enabled() { return system.enabled; },
++    set enabled(v) { if (!v) cancel(); system.enabled = v; },
++    get supported() { return this.neural || system.supported; },
++    get speaking() { return pending > 0 || system.speaking; },
++    get voiceName() { return online ? 'Momo' : this.neural ? select.selectedOptions[0].textContent : system.voiceName; },
++    get voiceCount() { return this.neural ? 7 : system.voiceCount; },
++    get lastDurationMs() { return this.neural ? duration : system.lastDurationMs; }
++  };
++}
+diff --git a/npc/npc-web/src/play/playerLegs.js b/npc/npc-web/src/play/playerLegs.js
+new file mode 100644
+index 0000000..dd70cd7
+--- /dev/null
++++ b/npc/npc-web/src/play/playerLegs.js
+@@ -0,0 +1,72 @@
++import {Vector3,Quaternion,MathUtils} from 'three';
++
++// Sagittal two-link IK. Only the swing foot lifts; the support foot stays at floor height.
++export function gait(phase, weight, direction, side, a, b, stride, drop) {
++  const angle=phase+(side==='left'?0:Math.PI);
++  const lift=weight*.092*Math.max(0,Math.cos(angle))**2;
++  const x=direction*weight*stride*Math.sin(angle);
++  const y=a+b-drop-lift;
++  const distance=Math.min(a+b,Math.hypot(x,y));
++  const acos=v=>Math.acos(MathUtils.clamp(v,-1,1));
++  const knee=acos((distance*distance-a*a-b*b)/(2*a*b));
++  const thigh=Math.atan2(x,y)+acos((a*a+distance*distance-b*b)/(2*a*distance));
++  return {thigh,knee,ankle:knee-thigh-1.3*lift};
++}
++
++// Applied after reach stance, before VRM normalized bones are copied to the mesh.
++export function playerLegs(vrm,body) {
++  const node=name=>vrm.humanoid.getNormalizedBoneNode(name);
++  const hips=node('hips');
++  const legs=['left','right'].map(side=>({side,thigh:node(side+'UpperLeg'),shin:node(side+'LowerLeg'),foot:node(side+'Foot')}));
++  if(!hips || legs.some(l=>!l.thigh || !l.shin || !l.foot))return {restore(){},apply(){}};
++  const point=b=>b.getWorldPosition(new Vector3());
++  const {thigh,shin,foot}=legs[0];
++  const a=point(thigh).distanceTo(point(shin)), b=point(shin).distanceTo(point(foot));
++  const seatHeight=point(hips).y-a+.012;
++  const last=body.pos.clone(), axis=new Vector3(), local=new Vector3(), q=new Quaternion();
++  const backup=[];
++  let lastYaw=body.yaw, phase=0, stride=.19, weight=0, direction=1, savedY=null;
++  function restore(){
++    for(const [bone,rot] of backup)bone.quaternion.copy(rot);
++    backup.length=0;
++    if(savedY!=null)hips.position.y=savedY;
++    savedY=null;
++  }
++  function rotate(bone,amount) {
++    if(!bone)return;
++    backup.push([bone,bone.quaternion.clone()]);
++    local.copy(axis).applyQuaternion(bone.parent.getWorldQuaternion(q).invert());
++    bone.quaternion.premultiply(q.setFromAxisAngle(local,amount));
++  }
++  function apply(dt,seat) {
++    if(!hips || !dt)return;
++    const dx=body.pos.x-last.x,dz=body.pos.z-last.z, distance=Math.hypot(dx,dz);
++    const angle=body.yaw-lastYaw, pivot=Math.abs(Math.atan2(Math.sin(angle),Math.cos(angle)));
++    lastYaw=body.yaw;
++    last.copy(body.pos);
++    if(distance>0.25){weight=0;return;}
++    const {x,z}=body.forward;
++    const forward=dx*x+dz*z;
++    if(Math.abs(forward)>0.0001)direction=Math.sign(forward);
++    const turning=pivot<.35?pivot:0;
++    const speed=(distance+turning*.145)/dt;
++    stride=MathUtils.damp(stride, Math.min(.30*(a+b),.145+speed*.043),10,dt);
++    phase+=distance*Math.PI/(2*stride)+turning*2.4;
++    weight=MathUtils.damp(weight,Math.min(1,speed/0.9),15,dt);
++    if(weight<0.002 && !seat)return;
++    axis.set(-z,0,x).normalize();
++    savedY=hips.position.y;
++    const height=hips.getWorldPosition(local).y;
++    const sit=MathUtils.smootherstep(seat,0,1);
++    const step=weight*stride*Math.sin(phase);
++    const drop=a+b-Math.sqrt((a+b)**2-step**2)+weight*.006;
++    hips.position.y-=MathUtils.lerp(drop,Math.max(0,height-seatHeight),sit)/hips.parent.getWorldScale(local).y;
++    for(const leg of legs){
++      const pose=gait(phase,weight,direction,leg.side,a,b,stride,drop);
++      rotate(leg.thigh, MathUtils.lerp(pose.thigh,1.55,sit));
++      rotate(leg.shin, -MathUtils.lerp(pose.knee,1.61,sit));
++      rotate(leg.foot, MathUtils.lerp(pose.ankle,0.06,sit));
++    }
++  }
++  return {restore,apply};
++}
+diff --git a/npc/npc-web/src/interaction/room.js b/npc/npc-web/src/interaction/room.js
+new file mode 100644
+index 0000000..7dc4c2d
+--- /dev/null
++++ b/npc/npc-web/src/interaction/room.js
+@@ -0,0 +1,135 @@
++import {Group, Mesh, MeshStandardMaterial, CylinderGeometry, SphereGeometry,
++  PointLight, Raycaster, Vector2, Vector3, MathUtils} from 'three';
++import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
++
++export function createRoom({stage,body,avatar,cups,busy,blocked,send,notice}) {
++  const chair=new Group(), lamp=new Group();
++  const wood=new MeshStandardMaterial({color:0x955832,roughness:0.6});
++  const linen=new MeshStandardMaterial({color:0x379789,roughness:0.94});
++  const brass=new MeshStandardMaterial({color:0xb07e43,metalness:0.48,roughness:0.35});
++  const shade=new MeshStandardMaterial({color:0xffe0a6,emissive:0xffa347,emissiveIntensity:0,side:2});
++  function mesh(group,geo,mat,x,y,z){
++    const part=new Mesh(geo,mat);
++    part.position.set(x,y,z);
++    part.castShadow=part.receiveShadow=true;
++    group.add(part);
++    return part;
++  }
++  const box=(w,h,d,r)=>new RoundedBoxGeometry(w,h,d,3,r);
++  chair.position.set(1.04,0,1.10);
++  lamp.position.set(-1.24,0,0.23);
++  stage.scene.add(chair,lamp);
++  for(const side of [-1,1]){
++    for(const end of [-1,1]){
++      const leg=mesh(chair,new CylinderGeometry(.027,.019,.41,12),wood,side*.213,.205,end*.19);
++      leg.rotation.z=side*.10;
++      leg.rotation.x=-end*.10;
++    }
++    mesh(chair,box(.045,.54,.05,.014),wood,side*.213,.64,.208).rotation.x=.09;
++  }
++  mesh(chair,box(.53,.055,.49,.022),wood,0,.388,0);
++  mesh(chair,box(.54,.095,.50,.044),linen,0,.447,0);
++  mesh(chair,box(.54,.32,.086,.04),linen,0,.805,.21).rotation.x=.10;
++  mesh(lamp,new CylinderGeometry(.15,.18,.053,40),brass,0,.027,0);
++  mesh(lamp,new CylinderGeometry(.016,.019,1.34,16),brass,0,.69,0);
++  mesh(lamp,new CylinderGeometry(.14,.235,.32,40,1,true),shade,0,1.42,0);
++  mesh(lamp,new SphereGeometry(.061,20,16),shade,0,1.35,0);
++  const light=new PointLight(0xffbb78,0,3.8,2);
++  light.position.set(0,1.28,0);
++  lamp.add(light);
++  const at={x:chair.position.x,z:chair.position.z-.36};
++  const legs=avatar.rig.legs;
++  let mode='idle', elapsed=0, route=[], pending=null;
++  legs.seat=0;
++  function rise(){
++    mode=legs.seat>0?'rise':'idle';
++    route=[];
++  }
++  function action(kind){
++    if(kind==='lamp'){
++      light.intensity=light.intensity?0:2.6;
++      shade.emissiveIntensity=light.intensity ? .95 : 0;
++      notice(light.intensity?'落地灯已打开':'落地灯已关闭');
++      return;
++    }
++    if(kind==='chair' && mode!=='idle'){pending=null;rise();return;}
++    if(busy()){notice('请先等当前交互结束');return;}
++    if(kind==='chair'){
++      route=[];
++      if(body.pos.x<.52 && body.pos.z>.32)route.push({x:.60,z:1.18});
++      route.push(at);
++      mode='walk';elapsed=0;
++      notice('正在走向椅子 · 再点一次取消');
++    }else if(kind==='cup'){
++      if(mode!=='idle'){pending='cup';rise();if(mode!=='idle')return;pending=null;}
++      const stand=cups.stand;
++      if(stand && ['stand','player'].includes(cups.holder) &&
++         (body.pos.z<.42 || Math.hypot(body.pos.x-stand.x,body.pos.z-stand.z)>1.65)){
++        const side=body.pos.x<0?-1:1;
++        route=body.pos.z<.42?[{x:side*.74,z:body.pos.z},{x:side*.74,z:1.18}]:[];
++        route.push({x:stand.x-.33,z:stand.z+.57});
++        pending='cup';mode='walk';elapsed=0;
++        notice('正在走向台座');return;
++      }
++      if(cups.holder==='stand')send('（拿起杯子）');
++      else if(cups.holder==='player')send('（放下杯子）');
++      else if(cups.holder==='npc')notice('杯子在 NPC 手中，可以说「请把杯子给我」');
++    }
++  }
++  function update(dt){
++    if(body.movingByKey && mode!=='idle'){pending=null;rise();}
++    if(mode==='walk'){
++      elapsed+=dt;
++      const goal=route[0];
++      if(busy() || elapsed>20 || blocked(goal)){
++        pending=null;rise();notice('已停止自动靠近');return;
++      }
++      const d=Math.hypot(goal.x-body.pos.x,goal.z-body.pos.z);
++      if(route.length>1 && d<.065)route.shift();
++      else if(d<.012 && body.speed<.06 && body.forward.z<-.999){
++        if(pending==='cup'){
++          pending=null;mode='idle';route=[];action('cup');return;
++        }
++        mode='sit';route=[];notice('已就座 · 点椅子或按移动键起身');
++      }
++    }
++    if(mode==='sit' || mode==='rise'){
++      legs.seat=MathUtils.clamp(legs.seat+(mode==='sit'?1:-1)*dt/.65,0,1);
++      if(mode==='rise' && legs.seat===0){
++        mode='idle';notice('已起身');
++        const next=pending;pending=null;
++        if(next)action(next);
++      }
++    }
++  }
++  const canvas=stage.renderer.domElement, ray=new Raycaster(), pointer=new Vector2();
++  function pick(e){
++    const rect=canvas.getBoundingClientRect();
++    pointer.set(2*(e.clientX-rect.left)/rect.width-1,1-2*(e.clientY-rect.top)/rect.height);
++    ray.setFromCamera(pointer,stage.camera);
++    const targets=new Map([[chair,'chair'],[lamp,'lamp']]);
++    if(cups.cup.parent.visible){
++      targets.set(cups.cup,'cup');
++      if(cups.standMesh.visible)targets.set(cups.standMesh,'cup');
++    }
++    let obj=ray.intersectObjects([...targets.keys()],true)[0]?.object;
++    while(obj && !targets.has(obj))obj=obj.parent;
++    return targets.get(obj);
++  }
++  let down;
++  canvas.addEventListener('pointerdown',e=>{
++    down=e.button===0?[e.clientX,e.clientY,pick(e)]:null;
++  });
++  canvas.addEventListener('pointercancel',()=>{down=null;});
++  canvas.addEventListener('pointermove',e=>{
++    if(!e.buttons)canvas.style.cursor=pick(e)?'pointer':'';
++  });
++  canvas.addEventListener('pointerup',e=>{
++    const start=down;down=null;
++    if(!start?.[2] || Math.hypot(e.clientX-start[0],e.clientY-start[1])>5)return;
++    if(pick(e)===start[2])action(start[2]);
++  });
++  function reset(){mode='idle';route=[];pending=null;legs.seat=0;}
++  return {update,action,reset,get mode(){return mode;},get approach(){return route[0];},
++    get seated(){return legs.seat>0;},get lit(){return light.intensity>0;}};
++}
+diff --git a/npc/npc-web/scripts/check-room.mjs b/npc/npc-web/scripts/check-room.mjs
+new file mode 100644
+index 0000000..9cb4e1e
+--- /dev/null
++++ b/npc/npc-web/scripts/check-room.mjs
+@@ -0,0 +1,87 @@
++import assert from 'node:assert/strict';
++import {Scene,PerspectiveCamera,Group,Mesh,BoxGeometry,Vector3} from 'three';
++import {createRoom} from '../src/interaction/room.js';
++import {createBody} from '../src/play/body.js';
++import {playerLegs,gait} from '../src/play/playerLegs.js';
++globalThis.window=new EventTarget();
++const scene=new Scene(),body=createBody({scene});
++const canvas=new EventTarget();
++canvas.getBoundingClientRect=()=>({left:0,top:0,width:800,height:600});
++const camera=new PerspectiveCamera(35,4/3,.01,100);
++camera.position.set(0,1.4,6);
++camera.lookAt(0,.9,0);
++camera.updateMatrixWorld();
++const nodes={};
++function add(name,parent,x,y,z){
++  const obj=nodes[name]=new Group();
++  parent.add(obj);obj.position.set(x,y,z);
++  return obj;
++}
++const hip=add('hips',scene,0,1.008,0);
++for(const side of ['left','right']){
++  const upper=add(side+'UpperLeg',hip,side==='left'?-.08:.08,-.044,0);
++  const shin=add(side+'LowerLeg',upper,0,-.387,0);
++  add(side+'Foot',shin,0,-.456,0);
++}
++const legs=playerLegs({humanoid:{getNormalizedBoneNode:key=>nodes[key]}},body);
++const cup=new Mesh(new BoxGeometry(.12,.14,.12)),standMesh=new Group();
++cup.position.set(.21,1,.68);scene.add(cup,standMesh);
++const commands=[];
++const cups={cup,standMesh,holder:'stand'};
++let blocked=false;
++const room=createRoom({stage:{scene,camera,renderer:{domElement:canvas}},body,avatar:{rig:{legs}},cups,
++  busy:()=>false,blocked:()=>blocked,notice(){},send:t=>commands.push(t)});
++function tick(n=1){
++  for(let i=0;i<n;i++){
++    room.update(1/60);
++    const prev=body.pos.clone();
++    body.update(1/60,{enabled:!room.seated,approach:room.approach});
++    const offset=body.pos.clone().sub(prev);
++    if(room.approach && offset.length()>.005){
++      offset.normalize();
++      assert.ok(offset.x*body.forward.x+offset.z*body.forward.z>.77, 'sliding sideways');
++    }
++    legs.restore();legs.apply(1/60,legs.seat);
++  }
++}
++function key(code,down){
++  window.dispatchEvent(Object.assign(new Event(down?'keydown':'keyup'),{code}));
++}
++function click(x,y,z,drag=0){
++  scene.updateMatrixWorld();
++  const p=new Vector3(x,y,z).project(camera);
++  for(const type of ['pointerdown','pointerup'])canvas.dispatchEvent(Object.assign(new Event(type),
++    {button:0,clientX:400*(1+p.x)+(type==='pointerup'?drag:0),clientY:300*(1-p.y)}));
++}
++for(const code of ['KeyW','KeyS','ArrowUp','ArrowDown']){
++  const z=body.pos.z;
++  key(code,true);tick(16);
++  assert.equal(body.pos.z<z,code==='KeyW'||code==='ArrowUp');
++  assert.ok(nodes.leftUpperLeg.quaternion.angleTo(nodes.rightUpperLeg.quaternion)>.01);
++  key(code,false);tick(80);
++  assert.ok(Math.abs(hip.position.y-1.008)<.001);
++}
++for(let i=0;i<120;i++){
++  const phase=i*Math.PI/60;
++  const drop=.843-Math.sqrt(.843**2-(.2*Math.sin(phase))**2)+.006;
++  const p=gait(phase,1,1,'left',.387,.456,.2,drop);
++  const foot=drop+.387*Math.cos(p.thigh)+.456*Math.cos(p.thigh-p.knee);
++  assert.ok(foot<=.8430001);
++  if(Math.cos(phase)<0)assert.ok(Math.abs(foot-.843)<.00001);
++}
++click(-1.24,1.4,.23,24);assert.equal(room.lit,false);
++click(-1.24,1.4,.23);assert.equal(room.lit,true);
++click(1.04,.45,1.1);tick(440);
++assert.equal(room.mode,'sit');assert.equal(legs.seat,1);
++assert.ok(Math.abs(hip.position.y-.633)<.005);
++click(.21,1,.68);tick(55);
++assert.equal(room.mode,'idle');assert.deepEqual(commands,['（拿起杯子）']);
++cups.holder='player';click(.21,1,.68);assert.equal(commands.at(-1),'（放下杯子）');
++room.action('chair');tick(90);key('KeyS',true);tick(60);
++assert.equal(room.mode,'idle');key('KeyS',false);
++cups.holder='stand';cups.stand={x:.21,z:.68};
++body.teleport(-3,3,0);
++room.action('cup');tick(600);
++assert.equal(room.mode,'idle');assert.equal(commands.at(-1),'（拿起杯子）');
++blocked=true;room.action('chair');tick();assert.equal(room.mode,'idle');
++console.log('Room, picking, gait and sit/stand checks passed');
+diff --git a/npc/npc-web/scripts/check-room-vrm.mjs b/npc/npc-web/scripts/check-room-vrm.mjs
+new file mode 100644
+index 0000000..3e91a76
+--- /dev/null
++++ b/npc/npc-web/scripts/check-room-vrm.mjs
+@@ -0,0 +1,130 @@
++import {readFileSync} from 'node:fs';
++import assert from 'node:assert/strict';
++import {Scene,Vector3,Texture} from 'three';
++import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
++import {VRMLoaderPlugin} from '@pixiv/three-vrm';
++import {alignToForward} from '../src/avatar/orient.js';
++import {createRig} from '../src/play/rig.js';
++import {createPlayerMotion} from '../src/play/playerMotion.js';
++import {createPlayerCup} from '../src/interaction/playerCup.js';
++import {createIntentScene} from '../src/interaction/intentScene.js';
++
++globalThis.window=new EventTarget();
++globalThis.self=globalThis;
++globalThis.document={getElementById:()=>({})};
++const scene=new Scene();
++async function load(name){
++  const loader=new GLTFLoader();
++  loader.register(parser=>new VRMLoaderPlugin(parser));
++  loader.register(()=>({name:'skipTextures',loadTexture:async()=>new Texture()}));
++  const bytes=readFileSync('public/'+name+'.vrm');
++  const {userData:{vrm}}=await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'');
++  vrm.scene.userData.__align=alignToForward(vrm);
++  return vrm;
++}
++const npc=await load('avatar'),vrm=await load('player-preview');
++scene.add(npc.scene);
++const rig=createRig(npc,{scene,reach:true});
++const motion=createPlayerMotion({vrm,scene,npc:rig});
++const {body,playerAvatar,playerGesture}=motion;
++const lab={exchange:{active:false},tracking:{active:false},active:false};
++const cups=createIntentScene({stage:{scene},rig,playerAvatar,interactions:lab,reset(){}});
++cups.set('stand');
++const pc=createPlayerCup({body,avatar:playerAvatar,scene:cups,input:playerGesture,blocked:()=>false,lab,control:{active:false}});
++let now=0;
++function tick(){
++  const dt=1/60;
++  now+=dt;
++  body.update(dt,{approach:pc.approach});
++  pc.before(dt);
++  motion.advance(now,{seen:false},dt);
++  pc.after(dt);
++  cups.update();
++}
++const bone=name=>vrm.humanoid.getNormalizedBoneNode(name).getWorldPosition(new Vector3());
++for(let i=0;i<10;i++)tick();
++const start=bone('hips').y;
++body.teleport(1.04,.74,Math.PI);
++playerAvatar.rig.legs.seat=1;tick();tick();
++const knee=bone('leftLowerLeg'),hip=bone('hips');
++assert.ok(knee.z<hip.z-.28 && hip.y<start-.25);
++console.log('Seated hips/knee/foot',hip.toArray(),knee.toArray(),bone('leftFoot').toArray());
++playerAvatar.rig.legs.seat=0;
++body.reset();
++for(const action of ['take','place']){
++  for(let i=0;i<75;i++)tick();
++  const promise=pc.start(action);
++  for(let i=0;i<1200 && pc.active;i++)tick();
++  assert.ok(!pc.active);
++  const result=await promise;
++  console.log(action,result,cups.holder);
++  assert.ok(result.ok);
++  assert.equal(cups.holder,action==='take'?'player':'stand');
++}
++
++import {createExchangeLab} from '../src/play/exchangeLab.js';
++const fields=new Map();
++document.querySelectorAll=()=>[];
++document.getElementById=id=>{
++  if(!fields.has(id))fields.set(id,{querySelectorAll:()=>['move','take','give'].map(mode=>({dataset:{mode},setAttribute(){}})),
++    value:({'pair-prop':'cup','pair-scale':'1','pair-side':'right'})[id]});
++  return fields.get(id);
++};
++for(let i=0;i<80;i++)tick();
++body.reset();
++tick();
++const exchange=createExchangeLab({stage:{scene,camera:{position:new Vector3()},controls:{target:new Vector3(),update(){}}},rig,playerAvatar,body,stance:rig.stance,
++  playerStance:playerAvatar.rig.stance,visiblePalm:()=>playerAvatar.rig.readPalm("right")?.point,blocked:()=>false,occupied:()=>false});
++lab.exchange=exchange;
++const binding=cups.binding(cups.id,'stand');
++assert.ok(exchange.start('move',{binding,side:'right',manual:false}));
++const phases=new Set();
++for(let i=0;i<1000;i++){
++  const dt=1/60;
++  tick();
++  const target=exchange.before(dt);
++  rig.apply({dt,gaze:'player',gazeTarget:target||new Vector3(0,1,1),headWant:1});
++  exchange.after(dt);
++  phases.add(exchange.state.phase);
++  if(['done','abort'].includes(exchange.state.phase))break;
++}
++console.log('NPC',Array.from(phases),cups.holder);
++assert.equal(cups.holder,'npc');
++assert.equal(exchange.state.phase,'done');
++assert.equal(exchange.state.count,1);
++
++import {createNpcApproach} from '../src/interaction/npcApproach.js';
++exchange.stop(true);
++const nav=createNpcApproach({rig,body,scene:cups,occluder:{query:()=>false}});
++for(const mode of ['take','give','take']){
++  const dt=1/60;
++  for(let i=0;i<70;i++){tick();rig.apply({dt});}
++  const start=playerAvatar.root.quaternion.clone();
++  console.log(mode,nav.issue(),body.pos.toArray(),body.yaw);
++  nav.begin();
++  let space;
++  for(let i=0;i<1400&&!space;i++){
++    tick();space=nav.step(dt);rig.apply({dt});
++  }
++  assert.ok(space);
++  assert.ok(exchange.start(mode,{binding:cups.binding(cups.id,cups.holder),space,side:'right',manual:false}));
++  let peak=0;
++  for(let i=0;i<1300;i++){
++    tick();
++    const target=exchange.before(dt,{seen:true});
++    rig.apply({dt,gaze:'player',gazeTarget:target||new Vector3(0,1,1),headWant:1});
++    exchange.after(dt);
++    peak=Math.max(peak,start.angleTo(playerAvatar.root.quaternion));
++    if(['done','abort'].includes(exchange.state.phase))break;
++  }
++  console.log(mode,cups.holder,exchange.state.phase,exchange.state.reason);
++  assert.equal(exchange.state.phase,'done');
++  exchange.stop(true);
++  nav.finish();
++  for(let i=0;i<600&&nav.returning;i++){
++    tick();nav.retreat(dt);rig.apply({dt});
++    peak=Math.max(peak,start.angleTo(playerAvatar.root.quaternion));
++  }
++  console.log('max yaw error',peak*180/Math.PI);
++  assert.ok(peak<.001);
++}
+diff --git a/npc/npc-web/scripts/check-voice-buffer.mjs b/npc/npc-web/scripts/check-voice-buffer.mjs
+new file mode 100644
+index 0000000..f237e98
+--- /dev/null
++++ b/npc/npc-web/scripts/check-voice-buffer.mjs
+@@ -0,0 +1,44 @@
++import assert from 'node:assert/strict';
++import {neuralVoice} from '../src/play/neuralVoice.js';
++const el=()=>({style:{},after(){},addEventListener(){},querySelector:()=>el(),
++  querySelectorAll:()=>[el(),el(),el()],closest:()=>el()});
++globalThis.document={querySelector:()=>el(),createElement:()=>({...el(),children:[el(),el(),el()]})};
++globalThis.localStorage={getItem:()=> '3'};
++const original=Float32Array.from({length:2400},(_,i)=>Math.cos(i));
++let requests=0,starts=0,ends=0;
++const copies=[];
++globalThis.fetch=async()=>{requests++;return new Response(new Uint8Array(10))};
++globalThis.window=globalThis;
++globalThis.AudioContext=class {
++  state='running';
++  get currentTime(){return performance.now()/1000;}
++  async decodeAudioData(){return {duration:.1,sampleRate:24000,length:original.length,numberOfChannels:1,getChannelData:()=>original};}
++  createBuffer(ch,length,rate){
++    const data=new Float32Array(length);
++    copies.push(data);
++    return {sampleRate:rate,duration:length/rate,copyToChannel(src,c,pos){data.set(src,pos);}};
++  }
++  createBufferSource(){
++    return {connect(){},disconnect(){},stop(){clearTimeout(this.timer);},
++      start(){this.timer=setTimeout(()=>this.onended?.(),this.buffer.duration*1000+14);}};
++  }
++};
++const voice=neuralVoice({enabled:true,cancel(){},speak(){throw Error('unexpected fallback')}},true);
++const opts={onStart(){starts++},onEnd(){ends++}};
++const line=()=>voice.speak('行吧，杯子给你。',{},opts);
++await line();
++await line();
++const third=line();
++setTimeout(()=>voice.cancel(),10);
++await third;
++await line();
++assert.equal(requests,1);
++assert.equal(starts,3);
++assert.equal(ends,3);
++assert.ok(!voice.speaking);
++assert.equal(copies.length,4);
++for(const samples of copies){
++  assert.ok(samples.length>original.length);
++  assert.deepEqual(samples.slice(-original.length),original);
++}
++console.log('One synthesis, four starts including cancellation, every PCM sample preserved.');
+diff --git a/npc/npc-web/scripts/check-local-command.mjs b/npc/npc-web/scripts/check-local-command.mjs
+new file mode 100644
+index 0000000..d4dc8de
+--- /dev/null
++++ b/npc/npc-web/scripts/check-local-command.mjs
+@@ -0,0 +1,44 @@
++import assert from 'node:assert/strict';
++import {createBrain} from '../src/brain/index.js';
++import {toPlayerLine} from '../src/link/inbox.js';
++import {createCupControl} from '../src/interaction/cupControl.js';
++
++let calls=0;
++globalThis.fetch=async (url,{signal})=>{
++  calls++;
++  return new Promise((resolve,reject)=>{
++    const timer=setTimeout(()=>reject(Error('unexpected delay')),1000);
++    signal.addEventListener('abort',()=>{clearTimeout(timer);reject(signal.reason);},{once:true});
++  });
++};
++const config={mode:'llm',persona:{},llmConfig:{endpoint:'http://localhost/test',model:'fixture'}};
++let pickup;
++for(const holder of ['npc','stand','player']){
++  const world={objects:[{id:'cup-2',type:'cup',holder,possible:['pick_up']}]};
++  const line=toPlayerLine({version:1,kind:'voice',actions:[],utterance:'杯子给我。'});
++  const result=await createBrain(config).think(line.text,{localCommands:true,
++    behavior:{scene:{world,exchange:{ready:true,allowSpeech:true,holder}}}});
++  assert.equal(calls,0);
++  assert.equal(result.validation.ok,true);
++  if(holder==='npc')assert.equal(result.behavior.exchange.chosen,'transfer');
++  if(holder==='stand'){pickup=result;assert.ok(result.behavior.pickup.passAfter);}
++  if(holder==='player')assert.match(result.plan.utterance.text,/已经在你手上/);
++  console.log(holder,result.latencyMs,result.plan.utterance.text);
++}
++const timeout=await createBrain(config).think('今天天气怎么样？',{requestBudgetMs:80});
++assert.equal(timeout.failure,'timeout');
++assert.ok(timeout.latencyMs<800);
++globalThis.document={getElementById:()=>({checked:true})};
++const scene={id:'cup-2',holder:'stand',binding:()=>({})};
++const lab={active:false,stop(){this.active=false;},start(mode){this.active=true;this.mode=mode;return true;}};
++const control=createCupControl({scene,body:{movingByKey:false,speed:0},interactions:{exchange:lab},
++  navigation:{begin(){},issue(){},movementIssue(){},step(){return {};},finish(){}},
++  clearPath:()=>true,visible:()=>true,occupied:()=>false,standVisible:()=>true});
++control.accept(pickup);control.update(.016);
++assert.equal(lab.mode,'move');
++lab.state={phase:'done',elapsed:2,count:1};
++scene.holder='npc';control.update(.016);control.update(.016);
++assert.equal(lab.mode,'take');
++scene.holder='player';control.update(.016);
++assert.ok(!control.active);
++console.log('Local chain and timeout OK');

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { observer } from "@/lib/observe";
 import {
-  profile,
+  profile, profileStatus,
   talking,
   talkingCount,
   poses,
@@ -15,6 +15,12 @@ import {
 
 const btn = "rounded-lg bg-white/10 px-3 py-2 text-sm hover:bg-white/20 disabled:opacity-40";
 export function PersonalPanel() {
+  const [stored,setStored]=useState(profileStatus);
+  useEffect(()=>{
+    const update=()=>setStored(profileStatus);
+    window.addEventListener("profile-status",update);
+    return ()=>window.removeEventListener("profile-status",update);
+  },[]);
   const [open, setOpen] = useState(false);
   const [i, select] = useState(0);
   const [pair, setPair] = useState(-1);
@@ -141,14 +147,14 @@ export function PersonalPanel() {
           setOpen(true);
         }}
       >
-        个人动作校准 · {total}/{poses.length} {total > 0 && (on ? "已启用" : "已暂停")}
+        个人动作校准 · {total}/{poses.length} {stored} {total > 0 && (on ? "已启用" : "已暂停")}
       </button>
     );
   return (
     <div className="fixed top-4 left-4 z-[80] max-h-[92vh] w-[min(51vw,620px)] overflow-auto rounded-2xl bg-zinc-950 p-5 text-white shadow-xl ring-1 ring-white/20">
       <div className="flex items-center justify-between">
         <strong>
-          个人动作校准 · {total}/{poses.length}
+          个人动作校准 · {total}/{poses.length} {stored}
         </strong>
         <button
           className={btn}
@@ -162,7 +168,7 @@ export function PersonalPanel() {
         </button>
       </div>
       <p className="my-3 text-xs leading-relaxed text-white/70">
-        正常说话采集 48 帧，其他动作每项 16 帧。仅在本浏览器保存特征统计，不保存照片。
+        正常说话采集 48 帧，其他动作每项 16 帧。仅保存本地特征统计，不保存照片或录音。
       </p>
       <div className="flex flex-wrap gap-2">
         {poses.map(([name], j) => (

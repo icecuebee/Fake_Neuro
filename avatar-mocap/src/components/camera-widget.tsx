@@ -11,7 +11,8 @@ import { useEffect, useRef, useState } from "react";
 import { useVideoRecognition } from "@/hooks";
 import { VideoIcon } from "@/assets/icons/video";
 import { VideoOffIcon } from "@/assets/icons/video-off";
-import { pushWristTrack, setFaceMetrics, setHandDepth, setHandForward, setHandGesture, setHandMarks, setPersonVisible, setPoseWorld } from "@/lib/motion-bus";
+import type { VRM } from "@pixiv/three-vrm";
+import { isPersonVisible, pushWristTrack, setFaceMetrics, setHandDepth, setHandForward, setHandGesture, setHandMarks, setPersonVisible, setPoseWorld } from "@/lib/motion-bus";
 import { detectGesture } from "@/lib/hand-gesture";
 import {startFaceModel} from "@/lib/face-model";
 import { camera, depthMode } from "@/lib/preview";
@@ -19,9 +20,68 @@ import { observer, resetObservation } from "@/lib/observe";
 import { resetFaceBaseline, updateFaceMetrics } from "@/lib/face-metrics";
 import { setAlignedDepth, getDepthFrame, getDepthSource, isDepthActive, sampleDepth, sampleDepthOfPoints, shouldFlipDepth, temporalMedian } from "@/lib/depth-client";
 
-export const CameraWidget: React.FC = () => {
-  const [start, setStart] = useState<boolean>(false);
+// 显示联调模型实际手腕相对肩部的前移量，便于从正面核对。没有摄像头测距。
+function ArmReadout() {
+  const [label, setLabel] = useState("");
+  useEffect(() => {
+    let rig: VRM | undefined;
+    let at = -Infinity;
+    const tick = () => { at = performance.now(); };
+    const mapped = (e: Event) => { rig = (e as CustomEvent<VRM>).detail; };
+    const timer = setInterval(() => {
+      if (!isPersonVisible() || performance.now() - at > 450 || !rig) {
+        setLabel("");
+        return;
+      }
+      const reach = (side: "left" | "right") => {
+        const arm = rig?.humanoid.getNormalizedBoneNode(`${side}UpperArm`);
+        const hand = rig?.humanoid.getNormalizedBoneNode(`${side}Hand`);
+        if (!arm || !hand || arm.userData.armTracking === "lost") return "未跟踪";
+        const dz = hand.getWorldPosition(hand.position.clone()).z - arm.getWorldPosition(arm.position.clone()).z;
+        const cm = Math.max(0, Math.round(100 * dz));
+        return arm.userData.armTracking === "elbow" ? `约${cm}cm(看肘)` : `${cm}cm`;
+      };
+      setLabel(`模型前伸 左 ${reach("left")} · 右 ${reach("right")}`);
+    }, 180);
+    window.addEventListener("pose-sample", tick);
+    window.addEventListener("mapped-player", mapped);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("pose-sample", tick);
+      window.removeEventListener("mapped-player", mapped);
+    };
+  }, []);
+  return label ? <span className="text-emerald-200 tabular-nums" data-arm-reach="">{label}　</span> : null;
+}
+
+export const CameraWidget: React.FC<{fullPreview?:boolean}> = ({fullPreview=false}) => {
+  const webcam = fullPreview && camera === "default";
+  const [start, setStart] = useState<boolean>(fullPreview && !webcam);
   const [cameraName, setCameraName] = useState<string>("");
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const [deviceId, setDeviceId] = useState("");
+  useEffect(() => {
+    if (!webcam || start || !navigator.mediaDevices) return;
+    let disposed = false;
+    const refresh = async () => {
+      try {
+        const inputs = (await navigator.mediaDevices.enumerateDevices())
+          .filter(d => d.kind === "videoinput" && d.deviceId && d.label);
+        if (disposed) return;
+        setDevices(inputs);
+        // Before permission, the browser hides device names. Once available,
+        // preselect a physical camera, but never open it without a click.
+        setDeviceId(prev => inputs.some(d => d.deviceId === prev) ? prev :
+          inputs.find(d => !/virtual|OBS|虚拟|MAXHUB/i.test(d.label))?.deviceId || "");
+      } catch { /* System default still works without device enumeration. */ }
+    };
+    void refresh();
+    navigator.mediaDevices.addEventListener("devicechange", refresh);
+    return () => {
+      disposed = true;
+      navigator.mediaDevices.removeEventListener("devicechange", refresh);
+    };
+  }, [webcam, start]);
 
   // 预览默认镜像（像照镜子）。万一你的摄像头驱动已经镜像过一次，加 ?unmirror=1 关掉
   const unmirror =
@@ -196,6 +256,7 @@ export const CameraWidget: React.FC = () => {
       if(!paired) faceModel.sample();
       drawResults(results);
 
+      if(fullPreview) window.dispatchEvent(new Event("pose-sample"));
       setPersonVisible(Boolean(results.poseLandmarks && results.poseLandmarks.length >= 25));
 
       // 三维身体关键点留给语义层
@@ -272,7 +333,7 @@ export const CameraWidget: React.FC = () => {
             ctx.stroke();
             ctx.font = "13px sans-serif";
             ctx.fillStyle = d ? "#7ee0a1" : "#ffb020";
-            ctx.fillText(d ? `${(d / 1000).toFixed(2)}m` : "无深度", x + 12, y - 8);
+            ctx.fillText(d ? `${(d / 1000).toFixed(2)}m` : webcam ? "单目估算" : "无深度", x + 12, y - 8);
           }
         }
       }
@@ -289,7 +350,7 @@ export const CameraWidget: React.FC = () => {
 
     (async () => {
       try {
-        console.log("[摄像头] 当前深度源 =", getDepthSource());
+        if (depthMode) console.log("[摄像头] 当前深度源 =", getDepthSource());
 
         if (paired) {
           const canvas=rsCanvas.current;
@@ -358,7 +419,7 @@ export const CameraWidget: React.FC = () => {
               }
             }catch{
               if(cancelled)return;
-              setCameraName("等待 RealSense 彩色和深度画面，请确认已启动新版稳定版");
+              setCameraName("RealSense 未出帧，正在重连 · 检查 USB 3 连接并关闭其他相机程序");
               retry=window.setTimeout(()=>void grab(),450);
             }
           };
@@ -368,33 +429,54 @@ export const CameraWidget: React.FC = () => {
 
         // 普通摄像头模式（Astra / 笔记本）
         console.log("[摄像头] 走系统摄像头分支");
-        const probe = await navigator.mediaDevices.getUserMedia({ video: true });
-        probe.getTracks().forEach((t) => t.stop());
+        // The default webcam needs only one stream. Probing first would release
+        // and immediately reopen the same hardware on every start.
+        let chosen: MediaDeviceInfo | undefined;
+        if (camera !== "default") {
+          const probe = await navigator.mediaDevices.getUserMedia({ video: true });
+          probe.getTracks().forEach((t) => t.stop());
+          if (cancelled) return;
+          const devices = (await navigator.mediaDevices.enumerateDevices()).filter(
+            (d) => d.kind === "videoinput",
+          );
+          if (cancelled) return;
+          chosen = devices.find(d => depthMode ? /astra/i.test(d.label)
+            : /hp.*wide.*cam/i.test(d.label) && !/infrared|\bir\b/i.test(d.label));
+        }
 
-        const devices = (await navigator.mediaDevices.enumerateDevices()).filter(
-          (d) => d.kind === "videoinput",
-        );
-        if (cancelled) return;
-        const hp = devices.find(d => /hp.*wide.*cam/i.test(d.label) && !/infrared|\bir\b/i.test(d.label));
-        const astra = devices.find((d) => /astra/i.test(d.label));
-        const chosen = depthMode ? astra : camera === "default" ? null : hp;
-
+        const id = webcam ? deviceId : chosen?.deviceId;
         stream = await navigator.mediaDevices.getUserMedia({
-          video: chosen
-            ? { deviceId: { exact: chosen.deviceId }, width: 640, height: 480 }
-            : { width: 640, height: 480 },
+          video: { ...(id ? {deviceId: {exact: id}} : {}), width: 640, height: 480 },
+          audio: false,
         });
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
         const actual = stream.getVideoTracks()[0]?.label || "系统默认摄像头";
-        setCameraName((camera === "hp" && !hp ? "未找到 HP Wide，使用 " : "") + actual);
+        setCameraName((camera === "hp" && !chosen ? "未找到 HP Wide，使用 " : "") + actual);
         video.srcObject = stream;
-        await video.play().catch(() => {});
+        if (webcam) {
+          stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+            if (cancelled) return;
+            setCameraName("摄像头已断开，请检查设备后重试");
+            setStart(false);
+          }, { once: true });
+          await video.play();
+        } else await video.play().catch(() => {});
       } catch (err) {
+        if (cancelled) return;
         console.warn("[摄像头] 打开失败：", err);
-        setCameraName("打开失败");
+        const reason = err instanceof Error ? err.name : "UnknownError";
+        const hints: Record<string, string> = {
+          NotAllowedError: "未获相机权限，请在地址栏允许摄像头后重试",
+          NotReadableError: "相机未出图，请检查占用或重新连接设备",
+          NotFoundError: "找不到相机，请检查连接",
+          OverconstrainedError: "设备已变化，请重选相机",
+          AbortError: "相机启动被中断，请重试",
+        };
+        setCameraName(webcam ? (hints[reason] || "相机启动失败") + " · " + reason : "打开失败");
+        if (webcam) setStart(false);
         return;
       }
 
@@ -408,7 +490,7 @@ export const CameraWidget: React.FC = () => {
         } catch {
           /* 某一帧失败不致命 */
         }
-        raf = requestAnimationFrame(() => void loop());
+        if (!cancelled) raf = requestAnimationFrame(() => void loop());
       };
       raf = requestAnimationFrame(() => void loop());
     })();
@@ -435,13 +517,25 @@ export const CameraWidget: React.FC = () => {
       stop();
       if (stopPrevRun.current === stop) stopPrevRun.current = null;
     };
-  }, [start, setVideoElement]);
+  }, [start, setVideoElement, deviceId]);
 
   return (
     <>
+      {webcam && !start && (
+        <div data-camera-preview="" className="fixed aspect-[4/3] rounded-2xl bg-slate-800 text-center flex flex-col items-center justify-center gap-2 p-2">
+          <select aria-label="选择普通摄像头" className="w-full rounded bg-slate-700 px-2 py-1 text-xs text-white"
+            value={deviceId} onChange={e => {setDeviceId(e.target.value); setCameraName("");}}>
+            <option value="">浏览器默认摄像头</option>
+            {devices.map(d => <option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}
+          </select>
+          <span className="text-xs text-slate-200" role="status">{cameraName || "普通摄像头 · 直臂前伸估算 · 手腕出画时参考肘部"}</span>
+          <button type="button" className="cursor-pointer rounded-lg bg-teal-700 px-4 py-2 text-sm text-white"
+            onClick={() => { setCameraName(""); setStart(true); }}>开启普通摄像头</button>
+        </div>
+      )}
       <button
         title={start ? "关闭摄像头" : "打开摄像头"}
-        onClick={() => setStart((prev) => !prev)}
+        onClick={() => { if (webcam) setCameraName(""); setStart((prev) => !prev); }}
         className={`fixed right-6 bottom-6 cursor-pointer ${
           start ? "bg-red-500 hover:bg-red-700" : "bg-indigo-400 hover:bg-indigo-700"
         } z-20 flex items-center justify-center rounded-full p-4 text-white drop-shadow-sm transition-colors duration-200`}
@@ -450,6 +544,8 @@ export const CameraWidget: React.FC = () => {
       </button>
 
       <div
+        data-camera-preview=""
+        style={fullPreview?{width:"min(28vw,44vh)",top:"15vh",bottom:"auto"}:undefined}
         className={`absolute right-4 bottom-28 z-999999 aspect-[4/3] w-[min(42vw,640px)] overflow-hidden rounded-[20px] ${
           !start ? "hidden" : ""
         }`}
@@ -457,7 +553,7 @@ export const CameraWidget: React.FC = () => {
         {/* 镜像显示：像照镜子一样（送进 MediaPipe 的仍是原始画面） */}
         <canvas
           ref={drawCanvas}
-          className="absolute top-0 left-0 z-10 h-full w-full bg-black/50"
+          className={`absolute top-0 left-0 z-10 h-full w-full ${fullPreview?"":"bg-black/50"}`}
           style={previewStyle}
         />
         <canvas ref={rsCanvas} style={previewStyle} className={camera==="realsense"?"absolute inset-0 z-[1] h-full w-full":"hidden"} width={640} height={480} />
@@ -471,8 +567,8 @@ export const CameraWidget: React.FC = () => {
       </div>
 
       {start && cameraName && (
-        <div className="fixed right-4 bottom-2 z-20 rounded bg-black/60 px-2 py-1 text-[10px] text-white/60">
-          {cameraName}
+        <div data-camera-stats="" className="fixed right-4 bottom-2 z-20 rounded bg-black/60 px-2 py-1 text-[10px] text-white/60">
+          {webcam ? <div className="truncate" title={cameraName}><ArmReadout />手臂三维估算 · {cameraName}</div> : cameraName}
         </div>
       )}
     </>

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>日光客厅 · 多角色体验</title>
+<link rel="stylesheet" href="/src/lounge/style.css">
+</head>
+<body>
+<header>
+  <h1><svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 21h26M7 26h18M7 21a9 9 0 0 1 18 0M16 3v4M5 7l3 3m19-3-3 3M2 14l2 1m26-1-2 1"/></svg><span id="title">日光客厅</span></h1>
+  <select id="preset" aria-label="切换场景并重置互动" title="切换场景会重置本轮互动"><option value="lounge">日光客厅</option><option value="studio">夜间排练室</option></select>
+  <label class="cast">NPC 人数<select id="cast" aria-label="NPC 人数" title="留在本场景，选择在场的 NPC" disabled>
+    <option value="all">2 位 · 全部</option>
+  </select></label>
+  <a id="single" href="./" title="进入原单人页面，会重新载入场景">单人页面 ↗</a>
+  <small id="state">载入中</small>
+  <button id="settings">声音与模型</button>
+  <button id="balloons" aria-pressed="true" title="显示或隐藏头顶漫画对白">气泡开</button>
+  <button id="reset">重新开始</button>
+</header>
+<dialog id="media">
+  <div class="row"><h2>声音与大模型</h2><button id="close-media">完成</button></div>
+  <label><input type="checkbox" id="tts-toggle"><span>朗读 NPC 台词</span></label>
+  <div id="voices"></div>
+  <p id="voice-note"></p>
+  <h3>对话模型</h3>
+  <p>默认使用本地模拟。启用后，两位角色会分别向所填服务发送对话、各自的可见动作与记忆，可能计费。自主交流也会调用模型。</p>
+  <label>接口地址<input id="endpoint" placeholder="https://…/v1" autocomplete="off"></label>
+  <label>模型名称<input id="model" autocomplete="off"></label>
+  <label>API Key<input id="token" type="password" autocomplete="off"></label>
+  <div class="row"><button id="api-toggle">启动 API</button><button id="forget">清除本机配置</button></div>
+  <p id="api-result" role="status"></p>
+  <p id="api-info"></p>
+</dialog>
+<main inert>
+  <section class="left">
+    <div class="viewport">
+      <canvas aria-label="可以拖动视角的互动场景"></canvas>
+      <div id="speech" aria-hidden="true" hidden><b></b><p></p></div>
+      <div class="tools"><button id="view">俯视</button><button id="home">玩家归位</button></div>
+      <div class="hint">拖动旋转 · 滚轮缩放　 W / S 前后移动　 A / D 转身</div>
+      <div id="loading">正在载入客厅和 3 个角色…</div>
+    </div>
+    <div class="composer">
+      <div id="social-bar"><select id="proposal" aria-label="互动建议" title="提出邀请，她们可以拒绝"><option value="talk">对话</option><option value="near">走近</option><option value="give">递杯</option><option value="shake">握手</option><option value="five">击掌</option></select><button id="chat">让她们聊聊</button><button id="auto" aria-pressed="false">自主交流关</button><span id="solo" hidden>两位 NPC 在场时可自主交流</span><span id="signal"></span></div>
+      <div class="quick">
+        <button data-say="杯子在哪？">杯子在哪？</button><button data-say="打个招呼">打个招呼</button><button data-say="坐下">坐下</button><button data-say="站起来">站起来</button><button data-say="蹲下">蹲下</button>
+        <button id="wave">我挥手</button>
+      </div>
+      <form>
+        <select id="to" aria-label="对谁说"><option value="all">对大家说</option></select>
+        <input id="line" placeholder="输入一句话，或试试「小屿，坐下」" maxlength="180" autocomplete="off" aria-label="对白">
+        <button id="send">发送</button>
+      </form>
+    </div>
+  </section>
+  <aside>
+    <section><h2>角色视角</h2><div id="cards"></div></section>
+    <section class="settings"><h2>场景布置</h2>
+      <div class="row">杯子<button data-place="left">左桌</button><button data-place="right">右桌</button><button data-place="player_1">我手中</button></div>
+      <div class="row"><button id="screen"></button><button id="light"></button></div>
+    </section>
+    <section class="history"><h2>客厅动态</h2><div id="app"></div><div id="log" role="log"></div></section>
+  </aside>
+</main>
+<script type="module" src="/src/lounge/main.js"></script>
+</body>
+</html>

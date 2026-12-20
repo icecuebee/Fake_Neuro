@@ -22,18 +22,26 @@ async function decode(blob: Blob) {
     body: pcm.buffer,
   });
   if (!res.ok) throw new Error("本地语音服务不可用，请用 HP-Preview.bat 重新启动。");
-  const { text, speech } = await res.json();
+  const { text, speech, engine } = await res.json();
   if (!text) throw new Error("没听清，请靠近麦克风再试一次。");
-  return { text: String(text), speech: speech as Speech | null };
+  return { engine:engine || "Vosk", text: String(text), speech: speech as Speech | null };
 }
 
-export function PlayerInput() {
+const joint = new URLSearchParams(location.search).has("joint");
+export function PlayerInput({voiceOnly=false}:{voiceOnly?:boolean}) {
   const [report, setReport] = useState<Analysis | null>(null);
   const [draft, setDraft] = useState("");
   const [state, setState] = useState("idle");
   const [hint, setHint] = useState("");
   const active = useRef<MediaRecorder | null>(null);
   const mounted = useRef(true);
+  const starting=useRef(false);
+  const oneShot=(phase:string)=>{if(joint)window.dispatchEvent(new CustomEvent("voice-phase",{detail:phase}))};
+  useEffect(()=>{
+    function finish(){starting.current=false;setState("idle")}
+    window.addEventListener("voice-finished",finish);
+    return ()=>window.removeEventListener("voice-finished",finish);
+  },[]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -55,6 +63,10 @@ export function PlayerInput() {
       active.current.stop();
       return;
     }
+    if(starting.current)return;
+    starting.current=true;
+    oneShot("request");
+    const duration=joint?Number(document.querySelector<HTMLSelectElement>("#capture-seconds")?.value||5):12;
     setState("request");
     let stream: MediaStream | undefined;
     try {
@@ -73,33 +85,44 @@ export function PlayerInput() {
       const chunks: Blob[] = [];
       const timer = window.setTimeout(() => {
         if (r.state === "recording") r.stop();
-      }, 12000);
+      }, duration*1000);
       r.ondataavailable = (e) => chunks.push(e.data);
       r.onstop = async () => {
-        const spans = endVoice();
+        const spans = voiceOnly ? [] : endVoice();
         window.clearTimeout(timer);
         r.stream.getTracks().forEach((t) => t.stop());
         active.current = null;
         setState("decode");
+        oneShot("decode");
         setHint("正在本地转写…");
         try {
-          const { text: words, speech } = await decode(new Blob(chunks, { type: r.mimeType }));
-          const actions = align(speech, spans).actions;
-          setHint("正在结合语音和动作…");
+          const { text: words, speech, engine } = await decode(new Blob(chunks, { type: r.mimeType }));
+          const actions = joint ? [...new Set(spans.map(s=>s.action))] : align(speech, spans).actions;
+          setHint(voiceOnly?"正在分析语音…":"正在结合语音和动作…");
           const analysis = await understand(words, actions, speech, spans);
           if (mounted.current) {
+            if(joint){setState("wait");oneShot("wait")}
             submitInput("voice", words, actions, analysis);
             setReport(analysis);
-            setHint("识别到「" + words + "」");
+            setHint(engine + " · 识别到「" + words + "」");
           }
         } catch (e) {
-          setHint(e instanceof Error ? e.message : "语音解码失败");
+          const message=e instanceof Error ? e.message : "语音解码失败";
+          const actions=[...new Set(spans.filter(s=>s.end-s.start>=200 && !/张嘴|张开嘴|嘴巴|嘴唇|开口|闭眼/.test(s.action)).map(s=>s.action))];
+          if(joint && actions.length && /没有收到声音|没听清/.test(message)){
+            setState("wait");oneShot("wait");
+            setHint("未识别到语音，本轮仅发送动作");
+            submitInput("motion","",actions);
+          }else{
+            starting.current=false;setState("idle");oneShot("error");
+            setHint(message);
+          }
         } finally {
-          setState("idle");
+          if(!joint){starting.current=false;setState("idle")}
         }
       };
       r.start();
-      beginVoice();
+      if(!voiceOnly) beginVoice();
       setReport(null);
       const ctx = new AudioContext();
       const meter = ctx.createAnalyser();
@@ -118,8 +141,10 @@ export function PlayerInput() {
         );
       }, 100);
       setState("record");
-      setHint("正在录音，说完点停止，最长 12 秒。");
+      oneShot("record");
+      setHint(joint?(voiceOnly?"正在听。":"正在听，同时记录动作。")+duration+" 秒后自动提交，点击可提前结束。":"正在录音，说完点停止，最长 12 秒。");
     } catch (e) {
+      starting.current=false;oneShot("error");
       endVoice();
       stream?.getTracks().forEach((t) => t.stop());
       active.current = null;
@@ -159,12 +184,12 @@ export function PlayerInput() {
         className="flex gap-2"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (draft.trim() && state === "idle") {
+          if (draft.trim() && state === "idle" && !starting.current) {
             const sentence = draft.trim(),
-              actions = currentActions();
+              actions = voiceOnly ? [] : currentActions();
             setDraft("");
             setState("decode");
-            setHint("正在理解文字和动作…");
+            setHint(voiceOnly?"正在理解文字…":"正在理解文字和动作…");
             const analysis = await understand(sentence, actions, null, []);
             if (!mounted.current) return;
             submitInput("text", sentence, actions, analysis);
@@ -185,17 +210,18 @@ export function PlayerInput() {
         </button>
         <button
           type="button"
+          id="voice-record"
           onClick={speak}
-          disabled={state === "request" || state === "decode"}
+          disabled={state !== "idle" && state !== "record"}
           className={state === "record" ? "rounded-lg bg-red-600 px-3" : btn}
         >
-          {state === "record" ? "停止录音" : state === "decode" ? "转写中" : "说一句"}
+          {state === "record" ? "停止录音" : state === "decode" ? "转写中" : state === "wait"?"等待回应":"说一句"}
         </button>
       </form>
       {report && <SpeechReport report={report} />}
       <div className="mt-2 flex items-center justify-between gap-2 text-xs text-white/70">
         <span>{hint || "中文离线转写 · 录音只在本机处理"}</span>
-        <button
+        {!voiceOnly && <button
           className={btn}
           onClick={() => {
             resetFaceBaseline();
@@ -205,7 +231,7 @@ export function PlayerInput() {
           }}
         >
           重置放松基准
-        </button>
+        </button>}
       </div>
     </div>
   );

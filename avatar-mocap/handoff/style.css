@@ -1,3 +1,37 @@
 @import "../src/index.css";
 @source "../src/components";
 @source "./main.tsx";
+
+#pose-label { display:none }
+.joint { --rail:clamp(390px,36vw,660px); --top:min(30vh,calc(var(--rail)*.45)); background:#101820!important }
+#npc-scene { position:fixed; right:0; top:0; width:calc(100% - var(--rail)); height:100%; border:0 }
+.joint #player-stage { inset:12px auto auto 10px!important;width:calc(var(--rail) - var(--top)*1.333 - 34px);height:var(--top);border-radius:14px;overflow:hidden;background:#1c2a34 }
+.joint #pose-label {display:block;position:absolute;bottom:0;z-index:2;background:#0a111bd9;color:#91efcf;font:12px/24px sans-serif;width:100%;text-align:center}
+.joint [data-camera-preview] {left:calc(var(--rail) - var(--top)*1.333 - 12px);top:12px!important;width:calc(var(--top)*1.333)!important}
+.joint [data-camera-stats] {top:calc(var(--top) + 16px);bottom:auto;left:10px;right:auto;max-width:calc(var(--rail) - 18px)}
+.joint #link-status {top:calc(var(--top) + 42px);left:10px;right:auto;max-width:calc(var(--rail) - 62px);padding:5px 9px;font-size:12px;gap:8px}
+.joint button[title$="摄像头"] {top:calc(var(--top) + 42px);right:auto;left:calc(var(--rail) - 50px);bottom:auto;padding:8px}
+.joint #root > .fixed.overflow-y-auto {top:calc(var(--top) + 96px);left:10px;width:calc(var(--rail) - 20px);max-height:calc(100vh - var(--top) - 106px)}
+
+#auto-send {position:fixed;left:10px;top:calc(var(--top) + 94px);width:calc(var(--rail) - 20px);display:flex;gap:9px;align-items:center;padding:6px 9px;background:#182933;border-radius:12px;font-size:12px}
+#auto-send button,#auto-send select {padding:6px 9px;cursor:pointer;border-radius:7px;color:white;background:#344b5d}
+#auto-send button {background:#09655d}
+#auto-send button[aria-pressed=true] {background:#8b432c}
+#auto-send span {margin-left:auto;color:#aee6de}
+.joint #root > .fixed.overflow-y-auto {top:calc(var(--top) + 146px);max-height:calc(100vh - var(--top) - 156px)}
+
+#auto-send {flex-wrap:wrap;row-gap:5px}
+#auto-send .one-shot {display:flex;align-items:center;width:100%;gap:9px}
+#auto-send .one-shot button {background:#057967;font-weight:650;min-width:96px}
+#auto-send button:disabled {opacity:.6;cursor:wait}
+#auto-send small {color:#bed1dd}
+.joint #root > .fixed.overflow-y-auto {top:calc(var(--top) + 184px);max-height:calc(100vh - var(--top) - 194px)}
+
+#voice-panel {position:fixed;inset:0 auto 0 0;width:var(--rail);overflow:auto;background:#101b24;color:#effafa;padding:24px 18px;line-height:1.65}
+#voice-panel h1 {font-size:22px;font-weight:650}
+#voice-panel h2 {font-weight:600}
+#voice-panel p {font-size:14px;color:#adc1cf;margin:8px 0 18px}
+#voice-panel p[role=status] {color:#8be4d2}
+#voice-panel hr {border-color:#30434f;margin:24px 0}
+#voice-panel #auto-send {position:static;width:100%;padding:12px}
+#voice-panel #voice-record {display:none}

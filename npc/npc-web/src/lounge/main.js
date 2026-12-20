@@ -1,0 +1,210 @@
+import base from './lounge.json';
+import {bindSocial} from './social.js';
+import studio from './studio.json';
+import {createWorld,variant} from './world.js';
+import {buildStage} from './stage.js';
+import {createSession} from './session.js';
+
+const $=q=>document.querySelector(q);
+const all=q=>[...document.querySelectorAll(q)];
+$('#reset').onclick=()=>location.reload();
+
+async function start(){
+  const params=new URLSearchParams(location.search);
+  const joint=import.meta.env.MODE==='npc-joint';
+  const alternate=params.get('scene')==='studio';
+  const scene=alternate?variant(base,studio):base;
+  $('#title').textContent='多人互动';
+  document.title=scene.name+' · 多角色体验';
+  $('#preset').value=alternate?'studio':'lounge';
+  $('#preset').onchange=e=>{location.search='?scene='+e.target.value;};
+  const world=createWorld(scene);
+  const badges=new Map();
+  const cards=new Map();
+  const cast=$('#cast');
+  let changing=false;
+  for(const actor of world.actors.values()){
+    if(actor.kind!=='npc')continue;
+    cast.add(new Option('1 位 · '+actor.name,actor.id));
+    const card=document.createElement('div');
+    card.className='card';
+    card.style.setProperty('--ink',actor.color);
+    card.innerHTML='<div><span></span><em></em><b></b></div><p></p><p></p>';
+    card.querySelector('span').textContent=actor.name;
+    card.querySelector('em').textContent=actor.style;
+    const badge=document.createElement('div');
+    badge.className='badge';
+    badge.textContent=actor.name;
+    badge.style.color=actor.color;
+    badge.style.setProperty('--ink',actor.color);
+    $('.tools').before(badge);
+    badges.set(actor.id,badge);
+    cards.set(actor.id,card);
+    $('#cards').append(card);
+  }
+  function log(actor,msg,to){
+    const row=document.createElement('p'),who=document.createElement('strong');
+    who.style.color=actor?.color??'#627369';
+    who.textContent=(actor?.name??'提示')+(to?' → '+(world.actors.get(to)?.name??'大家'):'');
+    row.append(who,msg);
+    const list=$('#log');
+    list.append(row);
+    if(list.childElementCount>100)list.firstChild.remove();
+    list.scrollTop=list.scrollHeight;
+  }
+  const stage=await buildStage($('canvas'),world);
+  const run=await createSession(stage,world,log);
+  const pauseSocial=bindSocial(run,log);
+  function updateCast(){
+    const state=run.snapshot();
+    const solo=state.actors.length===1;
+    const ids=state.actors.map(a=>a.id);
+    cast.value=solo?ids[0]:'all';
+    for(const [id,card] of cards){
+      card.hidden=!ids.includes(id);
+      if(card.hidden)badges.get(id).hidden=true;
+    }
+    const to=$('#to'),old=to.value;
+    to.replaceChildren();
+    if(!solo)to.add(new Option('对大家说','all'));
+    for(const a of state.actors)to.add(new Option('对'+a.name+'说',a.id));
+    if(!solo&&ids.includes(old)&&!to.disabled)to.value=old;
+    to.disabled=solo;
+    $('#line').placeholder='输入一句话，或试试「'+state.actors.at(-1).name+'，坐下」';
+    for(const el of all('#proposal,#chat,#auto'))el.hidden=solo;
+    $('#solo').hidden=!solo;
+    if(solo)pauseSocial();
+    show(state);
+  }
+  cast.onchange=async()=>{
+    changing=true;
+    cast.disabled=true;
+    try{await run.setRoster(cast.value);}
+    finally{changing=false;updateCast();}
+    cast.blur();
+  };
+  updateCast();
+  if(joint&&parent!==window){
+    window.addEventListener('message',e=>{
+      if(e.source!==parent||e.origin!=='http://127.0.0.1:4180'||e.data?.type!=='npc-panel')return;
+      $('#media').showModal();
+    });
+  }
+  window.__lounge=()=>structuredClone(run.snapshot());
+  const say=async text=>{
+    try{await run.say(text,$('#to').value);}
+    catch(err){console.error(err);log(null,'这次对话中断了。'+err.message);}
+  };
+  $('form').onsubmit=e=>{
+    e.preventDefault();
+    if(!run.snapshot().busy||run.social()){
+      say($('#line').value.trim());
+      $('#line').value='';
+      $('#line').blur();
+    }
+  };
+  for(const btn of all('[data-say]'))btn.onclick=()=>say(btn.dataset.say);
+  for(const btn of all('[data-place]'))btn.onclick=()=>run.place(btn.dataset.place);
+  for(const id of ['screen','light'])$('#'+id).onclick=()=>run.toggle(id);
+  $('#home').onclick=run.home;
+  $('#wave').onclick=run.wave;
+  let overhead=false;
+  $('#view').onclick=()=>{
+    stage.view(overhead=!overhead);
+    $('#view').textContent=overhead?'平视':'俯视';
+  };
+  function show(state){
+    for(const a of state.actors){
+      const card=cards.get(a.id);
+      const trait=world.actors.get(a.id).style;
+      card.querySelector('em').textContent=trait+' · '+a.mood+' · 精力 '+a.energy+'%';
+      card.title='精力 '+a.energy+'% · '+a.reason;
+      card.querySelector('b').textContent=a.status||(a.speaking?'说话中':a.seated?'坐着':a.crouched?'蹲着':state.holder===a.id?'持杯':'站立');
+      const [sight,cup]=card.querySelectorAll('p');
+      const seen=[...(a.seen?['你']:[]),...a.peers];
+      sight.textContent=seen.length?'看见了'+seen.join('、'):'暂时没看见人';
+      const f=a.fact;
+      cup.textContent=!f?'杯子 · 位置未知':'杯子 · '+(a.sees?'亲眼看到':f.source==='self'?'上次看到':'听'+f.source+'说')+'在'+f.where;
+    }
+    for(const btn of all('[data-place]'))btn.setAttribute('aria-pressed',btn.dataset.place===state.holder);
+    for(const btn of all('[data-say],#send,#wave'))btn.disabled=state.busy&&!state.social;
+    cast.disabled=changing||(state.busy&&!state.social);
+    cast.title=cast.disabled?'当前回应结束后可调整人数':'留在本场景，选择在场的 NPC';
+    $('#proposal').disabled=state.busy;
+    $('#screen').textContent=state.screen?'收起屏风':'展开屏风';
+    $('#light').textContent=state.light?'关闭落地灯':'打开落地灯';
+    $('#state').textContent=(state.mode==='llm'?'API':'本地模拟')+(state.busy?' · 互动中':' · 共 '+(state.actors.length+1)+' 人');
+    $('#signal').textContent=(state.live?'真人跟踪':joint?'等待动捕 · 可打字':'键盘模式')+(state.voice?' · 朗读中':'');
+    $('#chat').disabled=state.busy&&!state.social;
+    $('#chat').textContent=state.social?'结束交谈':$('#proposal').value==='talk'?'让她们聊聊':'发出邀请';
+    $('#wave').disabled=state.busy&&!state.social||state.live;
+  }
+  const bubble=$('#speech'),toggle=$('#balloons'),viewport=$('.viewport');
+  const pref='lounge.showSpeech';
+  let enabled=true,shown;
+  try{enabled=localStorage.getItem(pref)!=='no';}catch{}
+  function renderOption(){
+    toggle.setAttribute('aria-pressed',enabled);
+    toggle.textContent=enabled?'气泡开':'气泡关';
+    if(!enabled)bubble.hidden=true;
+  }
+  renderOption();
+  toggle.onclick=()=>{
+    enabled=!enabled;
+    renderOption();
+    try{localStorage.setItem(pref,enabled?'yes':'no');}catch{}
+  };
+  function balloon(line,p){
+    const actor=world.actors.get(line.id);
+    if(shown!==line){
+      shown=line;
+      bubble.dataset.actor=line.id;
+      bubble.style.setProperty('--ink',actor.color??'#434775');
+      bubble.querySelector('b').textContent=actor.name;
+      bubble.querySelector('p').textContent=line.text;
+    }
+    bubble.hidden=false;
+    const w=viewport.clientWidth,h=viewport.clientHeight;
+    const x=(p.x+1)*w/2,y=(1-p.y)*h/2;
+    const bw=bubble.offsetWidth,bh=bubble.offsetHeight;
+    const left=Math.max(6,Math.min(w-bw-6,x-bw*.45));
+    const below=y<bh+24 && y+bh+65<h;
+    bubble.classList.toggle('below',below);
+    bubble.style.left=left+'px';
+    bubble.style.top=Math.max(6,Math.min(h-bh-6,below?y+58:y-bh-21))+'px';
+    bubble.style.setProperty('--tail',Math.max(19,Math.min(bw-19,x-left))+'px');
+  }
+  let last=performance.now(),paint=-1;
+  function frame(t){
+    try{
+      run.update(Math.min(.08,(t-last)/1000));last=t;
+      stage.render();
+      let visible=false;
+      run.labels((id,p,talking,line)=>{
+        const outside=p.z>1||p.z<0||Math.abs(p.x)>1||Math.abs(p.y)>1;
+        if(line&&enabled&&!outside){balloon(line,p);visible=true;}
+        const badge=badges.get(id);
+        if(!badge)return;
+        badge.hidden=outside||!!line&&enabled;
+        badge.style.left=((p.x+1)*50)+'%';
+        badge.style.top=((1-p.y)*50)+'%';
+        badge.classList.toggle('talking',talking);
+      });
+      if(!visible)bubble.hidden=true;
+      if(t-paint>120||paint===-1){show(run.snapshot());paint=t;}
+      requestAnimationFrame(frame);
+    }catch(err){fail(err);}
+  }
+  $('main').inert=false;
+  $('#loading').hidden=true;
+  if(alternate)log(null,'这里换了座位。展开屏风，移动杯子，再向两人提问。');
+  else log(null,'试试“杯子在哪？”或打开自主交流。你可以随时打字插话，说“停下”或“继续”。');
+  frame(last);
+}
+function fail(err){
+  console.error(err);
+  $('#state').textContent='运行中断';
+  $('#loading').hidden=false;
+  $('#loading').textContent='客厅加载失败，请检查启动窗口。'+err.message;
+}
+start().catch(fail);

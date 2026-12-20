@@ -1,0 +1,38 @@
+{
+  "版本": 1,
+  "说明": "动作的时间-幅度参考区间。用于 `npm run ref:check`：把 gestures.js 的实际曲线换算成上升/保持/回落/周期，和这里的区间比。",
+  "来源": [
+    "手势相位常识（Kendon 的 gesture phrase）：准备 200–400ms、stroke 200–600ms、收回 200–400ms；一段可读的示意动作总时长通常 0.4–2.0s",
+    "本项目的设计意图（01-动作评估口径调整.md）：聊天室里的肢体语言是「态度着色」，不是哑剧，因此幅度取保守、时间取对话节拍",
+    "⚠ 这些都是**先验区间**，不是从真人录像量出来的。等录到真人数据后，把这里的数字换成实测分位数即可，脚本不用改（--from 指定新文件）"
+  ],
+  "默认": {
+    "riseMs": [80, 520],
+    "holdMs": [0, 1500],
+    "fallMs": [80, 700],
+    "totalMs": [250, 2400]
+  },
+  "组": {
+    "nod": { "kind": "smooth", "peakDeg": [8, 22] },
+    "shake": { "kind": "oscillating", "peakDeg": [8, 22], "cycles": [1.2, 3.5], "periodMs": [200, 620], "warn": true, "备注": "实测 1 次摆动 / 周期 650ms，偏慢：单个来回读起来更像「扭头」而不是「摇头」。想加强就把 dur 从 0.7 缩到 0.55，或在关键帧里补一个来回。不致命，故记 warn。" },
+    "tilt_left": { "kind": "smooth", "peakDeg": [8, 22] },
+    "tilt_right": { "kind": "smooth", "peakDeg": [8, 22] },
+    "look_up": { "kind": "smooth", "peakDeg": [6, 20] },
+    "look_down": { "kind": "smooth", "peakDeg": [6, 20] },
+    "look_away": { "kind": "smooth", "peakDeg": [12, 30] },
+    "lean_forward": { "kind": "smooth", "peakDeg": [4, 14] },
+    "lean_back": { "kind": "smooth", "peakDeg": [5, 16] },
+    "lean_left": { "kind": "smooth", "peakDeg": [3, 14] },
+    "lean_right": { "kind": "smooth", "peakDeg": [3, 14] },
+    "shrug": { "kind": "smooth", "peakDeg": [3, 12] },
+    "wave": { "kind": "oscillating", "cycles": [1.5, 6], "periodMs": [220, 900] },
+    "wave_left": { "kind": "oscillating", "cycles": [1.5, 6], "periodMs": [220, 900] },
+    "raise_hand": { "kind": "smooth" },
+    "point_forward": { "kind": "smooth" },
+    "palm_up": { "kind": "smooth" },
+    "hand_chest": { "kind": "smooth" },
+    "scratch_head": { "kind": "oscillating", "cycles": [0.8, 4], "periodMs": [300, 1400] },
+    "thumbs_up": { "kind": "smooth" },
+    "hands_clasp": { "kind": "smooth" }
+  }
+}

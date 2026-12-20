@@ -1,0 +1,10 @@
+/models/
+/research/**
+!/research/amp-check/
+!/research/amp-check/reference.json
+!/research/h3/
+!/research/h3/plans.json
+!/research/h3/t2/
+!/research/h3/t2/pairs.json
+!/research/h3/t2/build-t2.mjs
+!/research/h3/t2/t2-score.mjs

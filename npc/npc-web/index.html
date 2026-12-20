@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NPC 网页最小闭环 · P0/P1</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="view"></canvas>
+      <a id="open-lounge" href="./lounge.html" title="进入多人页面，会重新载入场景">多人页面 ↗</a>
+
+      <!-- 加载 / 报错 -->
+      <div id="boot" class="boot">
+        <div class="boot-card">
+          <div class="boot-title">正在加载 VRM…</div>
+          <div id="boot-detail" class="boot-detail"></div>
+        </div>
+      </div>
+
+      <!-- 底部对话栏 -->
+      <div id="dock" class="dock">
+        <div id="speech" class="speech" hidden>
+          <span id="speech-text"></span>
+          <span id="speech-emo" class="speech-emo"></span>
+        </div>
+        <div id="roleplay-status" role="status" hidden></div>
+        <div id="npc-wait" role="status" hidden></div>
+        <div id="cup-actions" hidden>
+          <span id="held-status" role="status"></span>
+          <button type="button" id="held-hold">递出并保持</button>
+          <button type="button" id="held-offer">递杯并说「给你」</button>
+          <button type="button" id="held-join">继续交接</button>
+          <button type="button" id="held-place">放到台座</button>
+          <button type="button" id="held-take">拿起杯子</button>
+          <button type="button" id="held-cancel">收回</button>
+        </div>
+        <div class="composer">
+          <input
+            id="input"
+            type="text"
+            autocomplete="off"
+            placeholder="说点什么，或试试（轻轻点头）好啊。"
+            aria-label="对白和动作" aria-describedby="roleplay-status"
+          />
+          <button id="send" type="button">发送</button>
+        </div>
+        <div class="hint">
+          <kbd>W</kbd>/<kbd>S</kbd> 前后 · <kbd>A</kbd>/<kbd>D</kbd> 转身 ·
+          <kbd>Q</kbd>/<kbd>E</kbd> 左右平移 · <kbd>Shift</kbd> 跑 · <kbd>空格</kbd> 重放 ·
+          <kbd>Alt</kbd> + 数字 随话做动作（框外单按数字可独立做动作） · <kbd>P</kbd> 感知可视化 · <button class="panel-key" data-page="mock"><kbd>F2</kbd> 本地实验</button> · <button class="panel-key" data-page="api"><kbd>F3</kbd> API 设置</button> · <kbd>R</kbd> 重置姿态<br />
+          <span id="gesture-keys"></span><br />
+          语C可写（轻轻点头）或（先挥手，再摇头），也可写伸手、低头、抬头、左手挥手、向前指
+        </div>
+      </div>
+
+      <!-- 调试面板 -->
+      <aside id="debug" class="debug">
+        <nav class="panel-nav" aria-label="NPC 工具">
+          <button data-page="mock">F2　 本地实验</button>
+          <button data-page="api">F3　 API 设置</button>
+          <button id="panel-close" aria-label="关闭面板">×</button>
+        </nav>
+        <section id="api-settings" hidden>
+          <h3>API 连接</h3>
+          <label class="row">
+            <span>对话来源</span>
+            <select id="brain-mode">
+              <option value="local" disabled>LLM（本地配置）</option>
+              <option value="mock">离线规则（无需密钥）</option>
+              <option value="llm">LLM（手动填写）</option>
+            </select>
+          </label>
+          <div id="llm-source" class="dim small" aria-live="polite"></div>
+          <div id="manual-connection" hidden>
+          <label class="row"><span>Endpoint</span><input id="llm-endpoint" placeholder="https://api.example.com/v1" /></label>
+          <label class="row"><span>Model</span><input id="llm-model" placeholder="模型名" /></label>
+          <label class="row"><span>API Key</span><input id="llm-key" autocomplete="off" type="password" placeholder="sk-…" /></label>
+          </div>
+          <div class="row row-actions">
+            <button type="button" class="mini" id="api-toggle">启动 API</button>
+            <button id="save-settings" type="button" class="mini">保存连接设置</button>
+            <span id="brain-status" class="dim"></span>
+          </div>
+          <p class="api-note" id="link-lock" hidden>模拟演示仅使用 Mock。要配置模型，请运行 NPC 目录下的 start.cmd，在独立窗口按 F3。</p>
+          <div id="api-info" class="api-note">
+            <strong>在线对话与主动提议</strong>
+            <p>选择模型后，对话会发送至所选服务。启用主动提议时，每次开启最多额外请求一次。</p>
+            <p>手动保存会将密钥保存在本机浏览器。共用电脑请优先使用服务端本地配置。</p>
+          </div>
+        </section>
+        <div id="mock-tools">
+        <section>
+          <h3>本地实验 · 无需密钥</h3>
+          <div class="row"><span id="mode-state"></span><button type="button" id="use-mock" class="mini">切回 Mock</button></div>
+          <label class="row"><span>浏览器朗读</span><input id="tts-toggle" type="checkbox" checked /></label>
+          <div class="dim small" id="behavior-status" aria-live="polite">行为意图 · 等待对话</div>
+          <div id="local-status" role="status" class="dim small"></div>
+        </section>
+        <section>
+          <h3>伸手意图实验</h3>
+          <label class="row"><span>初始关系</span><select id="cup-relation">
+            <option value="new">初次见面</option><option value="known" selected>普通熟人</option><option value="close">信任的朋友</option>
+          </select></label>
+          <button type="button" id="cup-restart">按所选关系重开对话（清空会话记忆）</button>
+          <div id="cup-history" role="status" class="dim small"></div>
+          <label class="row"><span>杯子位置</span><select id="intent-object">
+            <option value="none">不放置</option><option value="stand">面前台座</option>
+            <option value="player">玩家右手</option><option value="npc">NPC 右手</option>
+          </select></label>
+          <button type="button" id="intent-face">站到 NPC 正面并朝向她</button>
+          <div class="dim small">W/S 或 ↑/↓ 行走。点椅子坐下或起身，点灯开关，点杯子或台座取放。可说“帮我拿一下杯子”。NPC 决定自己拿时，会在说完后取杯。玩家持杯时用下方操作栏，或输入（递杯）给你。NPC 同意交接后会主动转身走近。向 NPC 要杯子可说（伸手）给我吧。</div>
+          <label class="row"><span>NPC 同意后自动走近（关闭后需点「继续交接」）</span><input type="checkbox" id="cup-auto" checked /></label>
+          <div class="row row-actions">
+            <button id="cup-join" type="button" disabled>继续交接</button>
+            <button id="cup-stop" type="button" disabled>撤回</button>
+          </div>
+          <div id="cup-space" class="dim small"></div>
+          <div id="cup-status" role="status" class="dim small">玩家持杯时可输入（递水）、（收回手）、（放下杯子）。向 NPC 要杯时输入（伸手）给我吧。</div>
+          <div id="intent-readout" class="dim small" role="status">等待玩家动作</div>
+        </section>
+        <section>
+          <h3>NPC 主动互动</h3>
+          <label class="row"><span>允许主动提议</span><input type="checkbox" id="initiative-on" /></label>
+          <label class="row"><span>口渴程度 <output id="need-level">35</output></span><input type="range" id="need-thirst" min="0" max="100" value="35" /></label>
+          <div class="dim small">口渴会逐渐增加。让玩家持杯并正面就位，调到 70 以上，暂停输入几秒。可用（伸手）好。回应。</div>
+          <div class="dim small">Mock 使用本地规则。使用 API 时可能产生请求费用。拒绝后本次会话不再主动提议。</div>
+          <div id="initiative-status" role="status" class="dim small">未启用</div>
+        </section>
+        <section id="motion-panel">
+          <h3>动作实验室 <span class="dim small">仅本机试演</span></h3>
+          <label class="row"><span>新版试演</span><input id="motion-enabled" type="checkbox" checked /></label>
+          <label class="row"><span>动作</span><select id="motion-action">
+            <option value="wave">挥手</option><option value="point_forward">向前指</option>
+            <option value="hand_chest">手放胸前</option><option value="raise_hand">举手</option>
+            <option value="sequence">挥手 → 前指 → 收至胸前</option>
+          </select></label>
+          <label class="row"><span>用手</span><select id="motion-hand">
+            <option value="right">右手</option><option value="left">左手</option>
+          </select></label>
+          <label class="row"><span>风格</span><select id="motion-style">
+            <option value="natural">自然</option><option value="soft">轻缓</option><option value="brisk">利落</option>
+          </select></label>
+          <label class="row"><span>重音</span><select id="motion-accent"></select></label>
+          <div class="row row-actions">
+            <button class="mini" id="motion-play" type="button">试演一句</button>
+            <span class="dim small" id="motion-result" aria-live="polite"></span>
+          </div>
+          <div class="dim small">关闭可对照旧版曲线。这里的设置不影响聊天。</div>
+          <div class="body-studio">
+            <h3>NPC 运动心态</h3>
+            <label class="row"><span>心态来源</span><select id="motor-mind"><option value="">沿用最近对白</option></select></label>
+            <label class="row" id="motor-level" hidden><span>表现强度</span><input type="range" id="motor-intensity" min="0" max="100" value="85" /><output for="motor-intensity" id="motor-value">85%</output></label>
+            <div class="dim small">影响聊天中的行为选择及下次抓握、追踪和定点伸手。选平静或强度 0% 可对照原动作。固定肩保持原样。</div>
+          </div>
+          <div class="body-studio" id="pair-panel">
+            <h3>抓握与双人互动 <span class="dim small">本地试演</span></h3>
+            <label class="row"><span>物体</span><select id="pair-prop">
+              <option value="cup">带把杯</option><option value="box">双手盒</option><option value="ball">小球</option>
+            </select></label>
+            <label class="row"><span>尺寸</span><select id="pair-scale">
+              <option value="0.85">小号</option><option value="1" selected>标准</option><option value="1.15">大号</option>
+            </select></label>
+            <label class="row"><span>单手动作</span><select id="pair-side">
+              <option value="right">右手</option><option value="left">左手</option>
+            </select></label>
+            <label class="row"><span>搬运起点</span><select id="pair-height">
+              <option value="standard">固定高度 85 cm</option><option value="chest">胸前</option>
+              <option value="waist">腰间</option><option value="thigh">大腿旁</option>
+              <option value="knee">膝盖旁</option><option value="floor">地面</option>
+            </select></label>
+            <div id="pair-info" class="dim small"></div>
+            <div id="pair-modes">
+              <button type="button" class="mini" data-mode="move">搬到目标台</button>
+              <button type="button" class="mini" data-mode="five">击掌</button>
+              <button type="button" class="mini" data-mode="shake">握手</button>
+              <button type="button" class="mini" data-mode="give">玩家递给 NPC</button>
+              <button type="button" class="mini" data-mode="take">NPC 递给玩家</button>
+            </div>
+            <label><input type="checkbox" id="pair-manual" /> 等我确认再让玩家伸手</label>
+            <div class="row row-actions">
+              <button class="mini" id="pair-act" type="button" disabled>玩家伸手</button>
+              <button class="mini" id="pair-stop" type="button" disabled>撤回 / 结束</button>
+            </div>
+            <div id="pair-status" class="small" role="status">选择动作开始</div>
+            <div class="dim small">双人试演会临时调整站位和镜头。走开或撤回可中断，道具回到起点。结束后恢复原站位。</div>
+          </div>
+          <div class="body-studio">
+            <h3>动态追踪与取放 <span class="dim small">本地试演</span></h3>
+            <label class="row"><span>NPC 用手</span><select id="track-side">
+              <option value="right">右手</option><option value="left">左手</option>
+            </select></label>
+            <div id="track-modes">
+              <button type="button" class="mini" data-mode="auto">自动追球</button>
+              <button type="button" class="mini" data-mode="drag">拖动小球</button>
+              <button type="button" class="mini" data-mode="player">跟随玩家右掌</button>
+              <button type="button" class="mini" data-mode="transfer">低台取球 → 高台</button>
+            </div>
+            <label class="row"><span>小球纵深</span><input type="range" id="track-depth" min="24" max="116" value="46" disabled /></label>
+            <div class="row row-actions">
+              <button type="button" class="mini" id="track-grip" disabled>抓住小球</button>
+              <button type="button" class="mini" id="track-stop" disabled>结束归位</button>
+            </div>
+            <div id="track-status" class="dim small" role="status">选择试演，切换前先结束归位</div>
+            <div class="dim small">拖橙球改变位置，滚轮调远近。青点标出手掌接触位置。抓住后可继续拖动。</div>
+          </div>
+          <div class="body-studio">
+            <h3>定点伸手 <span class="dim small">腕部定位 · IK</span></h3>
+            <label class="row"><span>试验手臂</span><select id="reach-side">
+              <option value="right">右手</option><option value="left">左手</option>
+            </select></label>
+            <label class="row"><span>肩与手掌</span><select id="reach-style">
+              <option value="natural">自然伸手</option><option value="up">掌心向上</option>
+              <option value="down">掌心向下</option><option value="fixed">固定肩对照</option>
+            </select></label>
+            <div class="dim small">蓝点是手腕，圆环是目标。点击伸手，途中可换点。</div>
+            <div id="reach-targets" role="group" aria-label="手腕目标">
+              <button type="button" class="mini" data-forward="30">前方 30 cm</button>
+              <button type="button" class="mini" data-forward="42">前方 42 cm</button>
+              <button type="button" class="mini" data-forward="32" data-out="15" title="前方 32 厘米，向同侧 15 厘米">侧前方</button>
+              <button type="button" class="mini" data-forward="60">前方 60 cm</button>
+              <button type="button" class="mini" data-forward="6" data-out="-8" data-height="-11" title="目标靠近胸口，手腕在身体前停下">胸前避让</button>
+              <button type="button" class="mini" data-forward="49">前方 49 cm</button>
+              <button type="button" class="mini" data-forward="24" data-height="-40">向下 40 cm</button>
+            </div>
+            <div class="row row-actions">
+              <button class="mini" id="reach-stop" type="button" disabled>收手</button>
+              <span id="reach-status" class="dim small" role="status">距离从肩关节算起</span>
+            </div>
+          </div>
+          <div class="body-studio">
+            <h3>台词编排 <span class="dim small">本地规则 · 不调用 AI</span></h3>
+            <label class="row"><span>台词</span><input type="text" id="motion-line" maxlength="100" value="我再想想，还是答应你吧。" /></label>
+            <label class="row"><span>角色心态</span><select id="motion-mind">
+              <option value="">原动作对照</option>
+            </select></label>
+            <label class="row" id="mind-level" hidden><span>表现强度</span><input type="range" id="motion-intensity" min="0" max="100" value="85" /><output for="motion-intensity" id="mind-value">85%</output></label>
+            <label class="row" id="mind-change" hidden><span>转折词</span><input id="motion-pivot" type="text" maxlength="12" placeholder="留空自动选第二句" /></label>
+            <label class="row"><span>展开幅度</span><input type="range" id="motion-energy" min="15" max="100" value="70" /></label>
+            <div class="row row-actions">
+              <button id="motion-compose" type="button" class="mini">生成并试演</button>
+              <span class="dim small" id="motion-count" aria-live="polite"></span>
+            </div>
+            <div class="dim small">保留同一句台词，切换心态对比身体表现。转折词需出现在台词中。</div>
+          </div>
+        </section>
+
+        <section>
+          <h3>本次表演</h3>
+          <div id="plan-summary" class="dim">发送消息或试演后显示动作来源和身体部位。</div>
+        </section>
+        <details id="engineering">
+          <summary>工程调试 · 感知、计划与日志</summary>
+        <section>
+          <h3>模型信息</h3>
+          <div id="avatar-info" class="kv"></div>
+        </section>
+
+
+        <section>
+          <h3>感知 <span class="dim small">12.5 Hz</span></h3>
+          <!-- 顺序是按"看的时候先看什么"排的：结论（谁、什么可见性）在前，
+               图在中间，开关在最后。第一版把开关放最上面，最重要的那行被挤到折叠线以下。 -->
+          <div id="perception-stats" class="kv"></div>
+          <div id="perception-entities" class="pe-list"></div>
+
+          <!-- 顶视小地图。为什么不用 3D 视锥：见 src/perceive/minimap.js 顶部 -->
+          <canvas id="minimap" class="minimap"></canvas>
+
+          <label class="row"><span>小地图</span><input id="fov-toggle" type="checkbox" /></label>
+          <!-- 同一组角度铺到地上。做刺激材料（T2 渲染 / calib:see）要关掉：蓝地面会污染像素差 -->
+          <label class="row"><span>地面视野</span><input id="fovground-toggle" type="checkbox" /></label>
+          <!-- 默认开：场上现在有两具 VRM。关掉 = 退回胶囊时代，用于 A/B 对照和 M2 几何基线 -->
+          <label class="row"><span>玩家人形</span><input id="human-toggle" type="checkbox" checked /></label>
+          <label class="row"><span>胶囊线框</span><input id="proxy-toggle" type="checkbox" /></label>
+          <label class="row"><span>遮挡墙</span><input id="wall-toggle" type="checkbox" /></label>
+          <!-- 关掉就是 S1b：看不见也照样转。留着做反证，比正向演示更能说明问题 -->
+          <label class="row"><span>看得见才转头</span><input id="attention-toggle" type="checkbox" checked /></label>
+          <!-- 关掉 = 退回「只有面板知道」。开与关的差别就是她有没有把看见的东西说出来 -->
+          <label class="row"><span>自动身体反应</span><input id="react-toggle" type="checkbox" checked /></label>
+          <!-- 仅影响主动回想，不清除聊天上下文。 -->
+          <label class="row"><span>重逢时开口</span><input id="memory-toggle" type="checkbox" /></label>
+          <!-- S3.5：关掉 = 一句话只按文字理解，打字期间做的动作不参与。留作 A/B 反证 -->
+          <label class="row"><span>结合玩家动作</span><input id="fusion-toggle" type="checkbox" checked /></label>
+          <div class="row row-actions">
+            <button id="shout" type="button" class="mini">模拟声音信号</button>
+            <button id="proxy-reset" type="button" class="mini">回出生点</button>
+          </div>
+
+          <div id="perception-events" class="pe-events"></div>
+          <div class="dim small">
+            Alt + 数字把动作附在本句话里。输入框外单按数字可独立做动作。<br />
+            P 切换视野辅助。蓝色表示可见，橙色表示较清晰。重逢时开口只控制主动回忆，不清除聊天记忆。
+          </div>
+        </section>
+
+        <section>
+          <h3>本回合计划</h3>
+          <div id="plan-errors" class="errors"></div>
+          <pre id="plan-json" class="json">（还没有回合）</pre>
+        </section>
+
+        <section>
+          <h3>实时通道</h3>
+          <div id="channels" class="kv"></div>
+        </section>
+
+
+        <section>
+          <h3>记录</h3>
+          <div class="row row-actions">
+            <span id="record-count" class="dim">0 回合</span>
+            <button id="download-log" type="button" class="mini">导出 JSONL</button>
+          </div>
+          <div class="dim small">每回合记 (用户输入 → 计划 → 校验结果)，是以后训小模型的数据集。</div>
+        </section>
+        </details>
+        </div>
+      </aside>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -14,7 +14,8 @@ import { buildMotionFrame } from "@/lib/motion-frame";
 import { swingOnly } from "@/lib/quat-swing";
 import { restSpan, wristTarget, followWrist, thumbAxis } from "@/lib/retarget/wrist";
 import { aimBone, measureRestDir } from "@/lib/retarget/ik";
-import { armTargets, type WorldPoint } from "@/lib/retarget/mediapipe-arms";
+import { depthMode } from "@/lib/preview";
+import { solveArm, type ArmView, type WorldPoint } from "@/lib/retarget/mediapipe-arms";
 import { FINGER_JOINTS, handCurls, clampCurl } from "@/lib/retarget/fingers";
 import { debugStats, fingerTuning } from "@/lib/debug-stats";
 import { getHandForward } from "@/lib/motion-bus";
@@ -81,6 +82,7 @@ export const VRMAvatar: React.FC<VRMAvatarProps> = ({ avatar, rotationY = 0, ...
 
   const lookAtTarget = useRef(new THREE.Object3D());
   const poseWorld = useRef<WorldPoint[] | null>(null);
+  const armView = useRef<ArmView | undefined>(undefined);
   const restDirs = useRef<Map<VRMHumanBoneName, THREE.Vector3>>(new Map());
   const ikVec = useRef(new THREE.Vector3());
   const fingerAxes = useRef<Map<VRMHumanBoneName, THREE.Vector3>>(new Map());
@@ -247,6 +249,12 @@ export const VRMAvatar: React.FC<VRMAvatarProps> = ({ avatar, rotationY = 0, ...
       if (worldPose && results.poseLandmarks) {
         // 新的 IK 路线：直接保存三维世界关键点（米），不再解算欧拉角
         poseWorld.current = worldPose as unknown as WorldPoint[];
+        if (!depthMode) {
+          armView.current = {
+            points: results.poseLandmarks,
+            aspect: videoElement.videoWidth / videoElement.videoHeight,
+          };
+        }
         riggedPose.current =
           Pose.solve(worldPose, results.poseLandmarks, {
             runtime: "mediapipe",
@@ -365,9 +373,6 @@ export const VRMAvatar: React.FC<VRMAvatarProps> = ({ avatar, rotationY = 0, ...
     }
 
     const swapLR = isSwapped();
-    // 实测：y、z 要取反；x 取反 = 镜像，配合左右对调，
-    // 才能做到“右手抬 → 模型右手抬，而且往身体外侧抬”
-    const kx = { x: -1, y: -1, z: -1 };
     if (!videoElement) {
       mixer.update(delta);
       if (animation !== "None") {
@@ -417,61 +422,34 @@ export const VRMAvatar: React.FC<VRMAvatarProps> = ({ avatar, rotationY = 0, ...
           const rest = restDirs.current.get(boneName);
           if (!node || !rest) return;
           ikVec.current.set(dir.x, dir.y, dir.z);
-          aimBone(node, rest, ikVec.current, delta * 18);
+          aimBone(node, rest, ikVec.current, depthMode ? delta * 18 : 1 - Math.exp(-18 * delta));
         };
 
-        // 模型的「正前方」= 从身体指向镜头的方向（只取水平分量）。
-        // 深度数据只用在这个方向上，画面数据只用在竖直平面里。
-        const forwardDir = new THREE.Vector3()
-          .subVectors(camera.getWorldPosition(new THREE.Vector3()), currentVrm.scene.position)
-          .setY(0);
-        if (forwardDir.lengthSq() < 1e-8) forwardDir.set(0, 0, 1);
-        forwardDir.normalize();
-
-        const forward = getHandForward();
+        // 只在深度模式读取胸口与手掌的实测差值。普通摄像头使用固定的模型坐标系。
+        const forward = depthMode ? getHandForward() : null;
+        const direction = depthMode
+          ? camera.getWorldPosition(new THREE.Vector3()).sub(currentVrm.scene.position).setY(0)
+          : null;
+        if (direction) {
+          if (direction.lengthSq() < 1e-8) direction.set(0, 0, 1);
+          direction.normalize();
+        }
         for (const [imgSide, modelSide] of [
           ["left", mapLeft],
           ["right", mapRight],
         ] as const) {
-          const t = armTargets(world, imgSide, kx.x, kx.y, kx.z);
-          if (!t) continue;
-
-          // 1) 画面 → 竖直平面：把 z 丢掉，只在「上下左右」这个平面里定方向
-          const upperPlane = new THREE.Vector3(t.upperArmDir.x, t.upperArmDir.y, 0);
-          const forePlane = new THREE.Vector3(t.foreArmDir.x, t.foreArmDir.y, 0);
-          if (upperPlane.lengthSq() < 1e-8 || forePlane.lengthSq() < 1e-8) continue;
-          upperPlane.normalize();
-          forePlane.normalize();
-
-          // 2) 深度 → 前后：手比胸口靠前多少（米），只加到前后方向上。
-          //    实测标定：手贴胸口约 0.13 米，手臂伸直约 0.60 米。
-          //    把这段换算成 0~1，再放大成“往前伸”的强度。
-          const fw = modelSide === mapLeft ? forward.left : forward.right;
-          const BASE_M = 0.0; // 手放胸口 = 0
-          const REACH_M = 0.6; // 手臂伸直 = 60cm
-          const ratio = (Number.isFinite(fw) ? fw : BASE_M) - BASE_M;
-          const reachT = Math.max(0, Math.min(1, ratio / (REACH_M - BASE_M)));
-          const push = reachT * 1.5;
-
-          const upper = upperPlane.clone().addScaledVector(forwardDir, push).normalize();
-          const fore = forePlane
-            .clone()
-            .addScaledVector(forwardDir, push * 1.15)
-            .normalize();
-
+          const targets = solveArm(world, imgSide, direction && forward
+            ? { direction, meters: forward[imgSide] }
+            : null, armView.current);
+          if (!depthMode) {
+            // 仅给本地预览标注跟踪状态，不把估算标签传给 NPC。
+            const arm = humanoid?.getNormalizedBoneNode(`${modelSide}UpperArm`);
+            if (arm) arm.userData.armTracking = !targets ? "lost" : targets.elbowOnly ? "elbow" : "wrist";
+          }
+          if (!targets) continue;
+          const { upper, fore, handAim } = targets;
           aim(`${modelSide}UpperArm` as VRMHumanBoneName, upper);
           aim(`${modelSide}LowerArm` as VRMHumanBoneName, fore);
-          // 手掌方向：掌心正对镜头时（五指张开冲着镜头），
-          // 腕→指的方向在竖直平面上的投影会变得很短、很飘，
-          // 这时不再单独摆手掌，直接让它顺着小臂延长，避免手掌乱歪。
-          const handVec = t.handDir ? new THREE.Vector3(t.handDir.x, t.handDir.y, 0) : null;
-          const handAim =
-            handVec && handVec.lengthSq() > 0.05
-              ? handVec
-                  .normalize()
-                  .addScaledVector(forwardDir, push * 1.3)
-                  .normalize()
-              : fore;
           const key = `${modelSide}Hand` as VRMHumanBoneName;
           const node = humanoid?.getNormalizedBoneNode(key);
           const rest = restDirs.current.get(key),
@@ -530,6 +508,9 @@ export const VRMAvatar: React.FC<VRMAvatarProps> = ({ avatar, rotationY = 0, ...
     }
 
     currentVrm.update(delta);
+    if (videoElement && document.getElementById("npc-scene")) {
+      window.dispatchEvent(new CustomEvent("mapped-player", {detail: currentVrm}));
+    }
   });
 
   return (

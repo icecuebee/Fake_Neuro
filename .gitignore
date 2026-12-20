@@ -28,3 +28,5 @@
 *.key
 *.pcm
 .venv/
+
+/avatar-mocap/dist-preview/
