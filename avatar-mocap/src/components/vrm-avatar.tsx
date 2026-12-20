@@ -15,7 +15,7 @@ import { swingOnly } from "@/lib/quat-swing";
 import { restSpan, wristTarget, followWrist, thumbAxis } from "@/lib/retarget/wrist";
 import { aimBone, measureRestDir } from "@/lib/retarget/ik";
 import { depthMode } from "@/lib/preview";
-import { solveArm, type WorldPoint } from "@/lib/retarget/mediapipe-arms";
+import { solveArm, type ArmView, type WorldPoint } from "@/lib/retarget/mediapipe-arms";
 import { FINGER_JOINTS, handCurls, clampCurl } from "@/lib/retarget/fingers";
 import { debugStats, fingerTuning } from "@/lib/debug-stats";
 import { getHandForward } from "@/lib/motion-bus";
@@ -82,6 +82,7 @@ export const VRMAvatar: React.FC<VRMAvatarProps> = ({ avatar, rotationY = 0, ...
 
   const lookAtTarget = useRef(new THREE.Object3D());
   const poseWorld = useRef<WorldPoint[] | null>(null);
+  const armView = useRef<ArmView | undefined>(undefined);
   const restDirs = useRef<Map<VRMHumanBoneName, THREE.Vector3>>(new Map());
   const ikVec = useRef(new THREE.Vector3());
   const fingerAxes = useRef<Map<VRMHumanBoneName, THREE.Vector3>>(new Map());
@@ -248,6 +249,12 @@ export const VRMAvatar: React.FC<VRMAvatarProps> = ({ avatar, rotationY = 0, ...
       if (worldPose && results.poseLandmarks) {
         // 新的 IK 路线：直接保存三维世界关键点（米），不再解算欧拉角
         poseWorld.current = worldPose as unknown as WorldPoint[];
+        if (!depthMode) {
+          armView.current = {
+            points: results.poseLandmarks,
+            aspect: videoElement.videoWidth / videoElement.videoHeight,
+          };
+        }
         riggedPose.current =
           Pose.solve(worldPose, results.poseLandmarks, {
             runtime: "mediapipe",
@@ -433,7 +440,7 @@ export const VRMAvatar: React.FC<VRMAvatarProps> = ({ avatar, rotationY = 0, ...
         ] as const) {
           const targets = solveArm(world, imgSide, direction && forward
             ? { direction, meters: forward[imgSide] }
-            : null);
+            : null, armView.current);
           if (!targets) continue;
           const { upper, fore, handAim } = targets;
           aim(`${modelSide}UpperArm` as VRMHumanBoneName, upper);

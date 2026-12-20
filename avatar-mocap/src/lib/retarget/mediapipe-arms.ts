@@ -99,7 +99,43 @@ export function toVector3(
 type DepthInput = { direction: Vector3; meters: number };
 const elbowLimit = (155 * Math.PI) / 180;
 
-export function solveArm(world: WorldPoint[], side: Side, depth: DepthInput | null) {
+export type ArmView = { points: WorldPoint[]; aspect: number };
+
+// 仅处理正对相机、近水平的直臂。转向镜头时肩腕在画面中的距离会缩短。
+// 按肩宽归一化，逐步增加几何约束。仅凭缩短无法判断前后，仍需正向证据。
+function correctSweep(world: WorldPoint[], side: Side, view: ArmView, upper: Vector3, fore: Vector3) {
+  const { points, aspect } = view;
+  const i = IDX[side];
+  const s = points[i.shoulder], e = points[i.elbow], w = points[i.wrist];
+  const otherId = side === "left" ? 12 : 11;
+  const other = points[otherId];
+  if (!world[otherId] || !Number.isFinite(aspect) || aspect <= 0) return;
+  for (const p of [s, e, w, other]) {
+    if (!p || !(p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1 && (p.visibility ?? 1) >= .35)) return;
+  }
+  const span = Math.abs(s.x - other.x);
+  if (span < .08) return;
+  const shoulder = world[i.shoulder], wrist = world[i.wrist], opposite = world[otherId];
+  const yaw = Math.abs(shoulder.z - opposite.z) / Math.max(.01, Math.abs(shoulder.x - opposite.x));
+  const dx = (w.x - s.x) / span, dy = (w.y - s.y) / (span * aspect);
+  const ex = (e.x - s.x) / span, ey = (e.y - s.y) / (span * aspect);
+  const outward = Math.sign(s.x - other.x);
+  if (dx * outward < -.08 || ex * outward < -.08 || (ex - dx) * outward > .16) return;
+  const ramp = (v: number) => Math.max(0, Math.min(1, v));
+  const level = ramp((.56 - Math.max(Math.abs(dy), Math.abs(ey))) / .3);
+  const alignment = ramp((upper.dot(fore) - .42) / .4) * ramp((.65 - yaw) / .35);
+  const front = ramp((shoulder.z - wrist.z - .015) / .065);
+  // 1.45 个肩宽是伸直手臂的近似投影上限。保留原始方向，避免硬切。
+  const x = -dx / 1.45, y = -dy / 1.45;
+  const z = Math.sqrt(Math.max(0, 1 - x*x - y*y));
+  const amount = .9 * front * level * alignment * ramp((z - .24) / .4);
+  if (!(amount > 0) || z <= (upper.z + fore.z) / 2) return;
+  const target = new Vector3(x, y, z);
+  upper.lerp(target, amount).normalize();
+  fore.lerp(target, amount).normalize();
+}
+
+export function solveArm(world: WorldPoint[], side: Side, depth: DepthInput | null, view?: ArmView) {
   // x 镜像，y 向上，普通相机 z 转为朝向玩家模型正面。与预览视角无关。
   const t = armTargets(world, side, -1, -1, depth ? 0 : -1);
   if (!t) return null;
@@ -124,6 +160,7 @@ export function solveArm(world: WorldPoint[], side: Side, depth: DepthInput | nu
   for (const id of [i.shoulder, i.elbow, i.wrist]) {
     if ((world[id].visibility ?? 1) < 0.35) return null;
   }
+  if (view) correctSweep(world, side, view, upper, fore);
   const angle = upper.angleTo(fore);
   if (angle > elbowLimit) {
     const axis = new Vector3().crossVectors(upper, fore);

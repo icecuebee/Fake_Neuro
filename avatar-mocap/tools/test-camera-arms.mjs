@@ -66,3 +66,56 @@ test('实测深度沿用 60 cm 饱和标定与分段增益', () => {
     assert.ok(Math.abs(v.z-1.5*scale/Math.hypot(1,1.5*scale))<1e-6);
   }
 });
+
+// Synthetic near-horizontal sweep. Keep a weak world Z estimate while the
+// observed shoulder-to-wrist span shortens, as it does in the camera image.
+function sweep(fraction, dz=.12, aspect=4/3) {
+  const p=pose();
+  const image=p.map(()=>({x:.5,y:.42,z:0}));
+  for (const i of [0,1]) {
+    const sign=i?-1:1;
+    for(const [id,t] of [[11,0],[13,.52],[15,1],[19,1.14]]){
+      p[id+i]={x:sign*(.18+t*.5),y:-.48,z:-t*dz};
+      image[id+i]={x:.5+sign*(.1+.29*t*fraction),y:.42,z:-t*dz};
+    }
+  }
+  return {p,view:{points:image,aspect}};
+}
+test('直臂平举从侧向前时，前伸幅度连续增大，两臂对称',()=>{
+  for(const side of ['left','right']){
+    const depths=[1,.8,.55,.3,.1].map(f=>{
+      const {p,view}=sweep(f);
+      const a=solveArm(p,side,null,view);
+      return (a.upper.z+a.fore.z)/2;
+    });
+    assert.ok(depths[0]<.28 && depths.at(-1)>.88, JSON.stringify(depths));
+    assert.ok(depths.slice(1).every((z,i)=>z>depths[i]));
+  }
+});
+test('缩放图像、改变相机画幅后保持相同结果',()=>{
+  const {p,view}=sweep(.43);
+  const a=solveArm(p,'left',null,view);
+  const points=view.points.map(v=>({...v,x:.5+(v.x-.5)*.65}));
+  const b=solveArm(p,'left',null,{points,aspect:16/9});
+  assert.ok(a.upper.distanceTo(b.upper)<1e-6);
+});
+test('转身、弯肘、垂手、反向和低置信度不强行向前',()=>{
+  for(const change of [
+    (p)=>{p[12].z=.32;},
+    (p)=>{p[15].x=.18;},
+    (_,v)=>{v[15].y=.74;},
+    (_,v)=>{v[13].visibility=.1;},
+    (_,v)=>{v[15].x=.45;},
+    (p,v)=>{p[15].z=.12;v[15].z=.12;},
+    (_,v)=>{v[15].x=NaN;},
+  ]){
+    const {p,view}=sweep(.25);
+    change(p,view.points);
+    assert.deepEqual(solveArm(p,'left',null,view),solveArm(p,'left',null));
+  }
+});
+test('深度模式根本不访问单目平举补偿输入',()=>{
+  const {p}=sweep(.1);
+  const view={get points(){throw Error('读取了单目投影')}};
+  assert.deepEqual(solveArm(p,'right',depth(.3),view),solveArm(p,'right',depth(.3)));
+});

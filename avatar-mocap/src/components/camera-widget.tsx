@@ -11,13 +11,47 @@ import { useEffect, useRef, useState } from "react";
 import { useVideoRecognition } from "@/hooks";
 import { VideoIcon } from "@/assets/icons/video";
 import { VideoOffIcon } from "@/assets/icons/video-off";
-import { pushWristTrack, setFaceMetrics, setHandDepth, setHandForward, setHandGesture, setHandMarks, setPersonVisible, setPoseWorld } from "@/lib/motion-bus";
+import type { VRM } from "@pixiv/three-vrm";
+import { isPersonVisible, pushWristTrack, setFaceMetrics, setHandDepth, setHandForward, setHandGesture, setHandMarks, setPersonVisible, setPoseWorld } from "@/lib/motion-bus";
 import { detectGesture } from "@/lib/hand-gesture";
 import {startFaceModel} from "@/lib/face-model";
 import { camera, depthMode } from "@/lib/preview";
 import { observer, resetObservation } from "@/lib/observe";
 import { resetFaceBaseline, updateFaceMetrics } from "@/lib/face-metrics";
 import { setAlignedDepth, getDepthFrame, getDepthSource, isDepthActive, sampleDepth, sampleDepthOfPoints, shouldFlipDepth, temporalMedian } from "@/lib/depth-client";
+
+// 显示联调模型实际手腕相对肩部的前移量，便于从正面核对。没有摄像头测距。
+function ArmReadout() {
+  const [label, setLabel] = useState("");
+  useEffect(() => {
+    let rig: VRM | undefined;
+    let at = -Infinity;
+    const tick = () => { at = performance.now(); };
+    const mapped = (e: Event) => { rig = (e as CustomEvent<VRM>).detail; };
+    const timer = setInterval(() => {
+      if (!isPersonVisible() || performance.now() - at > 450 || !rig) {
+        setLabel("");
+        return;
+      }
+      const reach = (side: "left" | "right") => {
+        const arm = rig?.humanoid.getNormalizedBoneNode(`${side}UpperArm`);
+        const hand = rig?.humanoid.getNormalizedBoneNode(`${side}Hand`);
+        if (!arm || !hand) return "—";
+        const dz = hand.getWorldPosition(hand.position.clone()).z - arm.getWorldPosition(arm.position.clone()).z;
+        return Math.max(0, Math.round(100 * dz));
+      };
+      setLabel(`模型前伸 左 ${reach("left")} · 右 ${reach("right")} cm`);
+    }, 180);
+    window.addEventListener("pose-sample", tick);
+    window.addEventListener("mapped-player", mapped);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("pose-sample", tick);
+      window.removeEventListener("mapped-player", mapped);
+    };
+  }, []);
+  return label ? <span className="text-emerald-200 tabular-nums" data-arm-reach="">{label}　</span> : null;
+}
 
 export const CameraWidget: React.FC<{fullPreview?:boolean}> = ({fullPreview=false}) => {
   const webcam = fullPreview && camera === "default";
@@ -493,7 +527,7 @@ export const CameraWidget: React.FC<{fullPreview?:boolean}> = ({fullPreview=fals
             <option value="">浏览器默认摄像头</option>
             {devices.map(d => <option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}
           </select>
-          <span className="text-xs text-slate-200" role="status">{cameraName || "普通摄像头 · 手臂前后位置由单目估算"}</span>
+          <span className="text-xs text-slate-200" role="status">{cameraName || "普通摄像头 · 直臂前伸估算 · 请让肩肘手腕入镜"}</span>
           <button type="button" className="cursor-pointer rounded-lg bg-teal-700 px-4 py-2 text-sm text-white"
             onClick={() => { setCameraName(""); setStart(true); }}>开启普通摄像头</button>
         </div>
@@ -533,7 +567,7 @@ export const CameraWidget: React.FC<{fullPreview?:boolean}> = ({fullPreview=fals
 
       {start && cameraName && (
         <div data-camera-stats="" className="fixed right-4 bottom-2 z-20 rounded bg-black/60 px-2 py-1 text-[10px] text-white/60">
-          {webcam ? <div className="truncate" title={cameraName}>手臂三维估算 · {cameraName}</div> : cameraName}
+          {webcam ? <div className="truncate" title={cameraName}><ArmReadout />手臂三维估算 · {cameraName}</div> : cameraName}
         </div>
       )}
     </>

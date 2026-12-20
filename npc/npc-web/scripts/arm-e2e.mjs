@@ -38,6 +38,19 @@ try {
       return route.continue();
     });
     await page.addInitScript(()=>{
+      // A continuously drawn synthetic stream stays alive through long sweeps.
+      navigator.mediaDevices.getUserMedia=async opts=>{
+        if(opts.audio || !opts.video) throw Error('video only');
+        const c=document.createElement('canvas');
+        c.width=640; c.height=480;
+        const ctx=c.getContext('2d'), stream=c.captureStream(15);
+        const timer=setInterval(()=>{
+          if(!stream.active){clearInterval(timer);return;}
+          ctx.fillStyle='#1e293b'; ctx.fillRect(0,0,c.width,c.height);
+          ctx.fillStyle='white'; ctx.fillRect(performance.now()%610,150,20,20);
+        },60);
+        return stream;
+      };
       window.extension=0;
       window.received=0;
       addEventListener('message',e=>{if(e.data?.type==='vrm-pose')window.received++;});
@@ -58,8 +71,18 @@ try {
             p[25+i]=pt(.13*sign,.4);
             p[27+i]=pt(.13*sign,.8);
           }
+          const screen=p.map(v=>pt(.5+v.x,.7+v.y));
+          if(window.sweep!=null){
+            for(const i of [0,1]){
+              const sign=i?-1:1;
+              for(const [id,t] of [[11,0],[13,.52],[15,1],[19,1.14]]){
+                p[id+i]=pt(sign*(.18+.5*t),-.48,-.12*t);
+                screen[id+i]=pt(.5+sign*(.1+.29*t*window.sweep),.32,-.12*t);
+              }
+            }
+          }
           const palm=Array.from({length:21},(_,i)=>pt(.22+.002*i,.45+.001*i));
-          this.cb({image,poseWorldLandmarks:p,poseLandmarks:p.map(v=>pt(.5+v.x,.7+v.y)),
+          this.cb({image,poseWorldLandmarks:p,poseLandmarks:screen,
             leftHandLandmarks:palm,rightHandLandmarks:palm.map(v=>pt(1-v.x,v.y))});
         }
       };
@@ -85,6 +108,7 @@ try {
     await page.getByText('实时骨骼 · 已连接',{exact:true}).waitFor({timeout:45000});
     const sample=async label=>{
       // Wait for real pose deliveries, including slow starts under GPU load.
+      assert.deepEqual(errors,[]);
       const start=await frame.evaluate(()=>({n:window.received,t:performance.now()}));
       await frame.waitForFunction(({n,t})=>window.received>=n+15 && performance.now()-t>=1200,start);
       await frame.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
@@ -108,6 +132,21 @@ try {
       depth=450;
       const measured=await sample('450 mm depth difference');
       assert.ok(measured.every((v,i)=>v-baseline[i]>.15),'both rigs must use sensor depth');
+    }
+    if(mode==='default') {
+      const sweep=async fraction=>{
+        await page.evaluate(v=>{window.sweep=v;},fraction);
+        return sample('straight arm, projected fraction '+fraction);
+      };
+      const side=await sweep(1), middle=await sweep(.65), front=await sweep(.1);
+      assert.ok(front.every((z,i)=>z>middle[i]+.035 && middle[i]>side[i]+.1 && z>side[i]+.25));
+      const meter=await page.locator('[data-arm-reach]').innerText();
+      const cm=meter.match(/\d+/g)?.map(Number);
+      assert.ok(cm?.length===2 && cm.every((v,i)=>Math.abs(v-100*front[i])<3),meter);
+      const out=await sweep(1);
+      assert.ok(out.every((z,i)=>Math.abs(z-side[i])<.04));
+    } else {
+      assert.equal(await page.locator('[data-arm-reach]').count(),0);
     }
     await page.close();
   }
