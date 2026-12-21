@@ -4,9 +4,18 @@
   "objects":{
     "west":{"x":-2.07,"z":1.17,"yaw":0},
     "east":{"x":2.07,"z":1.17,"yaw":0},
-    "cup":{"name":"陶瓷杯","scale":1.15}
+    "cup":{"name":"陶瓷杯","scale":1.15,"refillable":true}
   },
+  "tasks":{
+    "cup":{"servings":1},
+    "parcel":{"container":"ball","purpose":"可开合的收纳盒，需打开观察内部"},
+    "storage":{"receives":"ball","name":"展示桌","purpose":"供小物件临时展示"}
+  },
+  "contents":[
+    {"id":"orb","type":"ball","name":"橙色小球","holder":"parcel","x":0,"z":0}
+  ],
   "extras":[
+    {"id":"fountain","type":"dispenser","name":"饮水机","x":-1.8,"z":0.3,"size":[0.48,0.44],"stock":9},
     {"id":"storage","type":"table","name":"收纳桌","x":1.8,"z":0.3,"size":[0.57,0.48],"height":0.77,"receives":"box","purpose":"专门放置收纳盒的空位"},
     {"id":"parcel","type":"box","name":"收纳盒","holder":"right","x":0,"z":0}
   ],

@@ -21,6 +21,14 @@ async function start(){
   let scene=lab?variant(base,workshop):alternate?variant(base,studio):warm?sunset(base):base;
   if(lab){
     scene.objects.push(...workshop.extras);
+    $('#kit').value='large';
+    if(params.get('kit')==='tasks'){
+      scene=variant(scene,{objects:workshop.tasks});
+      scene.objects.push(...workshop.contents);
+      $('#kit').value='tasks';
+      $('#task-tools').hidden=false;
+      $('#empty-cup').onclick=()=>run.emptyCup();
+    }
     if(params.get('kit')==='small'){
       scene=variant(scene,{objects:workshop.compact});
       $('#kit').value='small';
@@ -100,7 +108,7 @@ async function start(){
   for(const picker of all('.trait'))picker.disabled=false;
   const pauseSocial=bindSocial(run,log);
   if(warm||lab){
-    $('#life-hint').textContent=(lab?'调高口渴或疲劳试试。青绿色桌垫是收纳区。':'还会根据饥饿、口渴和疲劳决定做饭、喝水或休息。')+'API 模式开启自主生活会产生费用。';
+    $('#life-hint').textContent=(lab?$('#kit').value==='tasks'?'开启自主生活，观察最后一口水和盒内探索。青绿色桌垫是展示区。':'调高口渴或疲劳试试。青绿色桌垫是收纳区。':'还会根据饥饿、口渴和疲劳决定做饭、喝水或休息。')+'API 模式开启自主生活会产生费用。';
     $('#life').hidden=$('#life-hint').hidden=false;
     $('#life').onclick=()=>{run.setLife(!run.snapshot().lifeEnabled);show(run.snapshot())};
   }
@@ -108,7 +116,14 @@ async function start(){
   function showObjects(state){
     const a=state.actors.find(x=>x.id===$('#observer').value);
     if(!a)return;
-    const key=JSON.stringify([a.id,a.seated,a.held,state.busy,a.objects.map(o=>[o.id,o.possible,o.holder,o.occupied,o.servings])]);
+    if(!$('#task-tools').hidden){
+      $('#empty-cup').disabled=state.busy||!['left','right','storage'].includes(state.holder);
+      const current=state.actors.find(b=>b.id===state.planning);
+      const note=current?current.name+' · '+(current.status||current.life.goal):
+        state.lifeEnabled?state.actors.map(b=>b.name+' · '+b.life.goal).join('　'):'点击上方「自主生活关」开始';
+      if($('#task-note').textContent!==note)$('#task-note').textContent=note;
+    }
+    const key=JSON.stringify([a.id,a.seated,a.held,state.busy,a.objects.map(o=>[o.id,o.possible,o.holder,o.occupied,o.servings,o.opened,o.support])]);
     if(shelfKey===key)return;
     shelfKey=key;
     const shelf=$('#shelf');
@@ -124,13 +139,16 @@ async function start(){
     if(a.seated)action(shelf,'站起来','站起来');
     for(const o of a.objects){
       const row=document.createElement('div'),info=document.createElement('span');
-      info.textContent=o.name+(o.holder==='npc'?' · 手中':o.occupied?' · 已占用':o.hands===2?' · 双手':o.hands?' · 单手':'');
+      info.textContent=o.name+(o.holder==='npc'?' · 手中':o.occupied?' · 已占用':o.container?'':o.hands===2?' · 双手':o.hands?' · 单手':'');
       if(o.use==='drink')info.textContent+=o.servings?' · 余'+o.servings+'口':' · 空杯';
+      if(o.container)info.textContent+=o.opened?' · 已打开':' · 未打开';
+      if(o.type==='dispenser'&&!o.possible.includes('refill'))info.textContent+=' · 暂不可用';
+      if(o.type==='ball'&&o.support)info.textContent+=' · '+a.objects.find(t=>t.id===o.support)?.name;
       info.title=o.purpose;
       row.append(info);
       if(!a.seated){
         if(o.possible.includes('pick_up'))action(row,'拿起','拿起'+o.name);
-        if(o.possible.includes('support')&&held)action(row,o.receives?'放到'+o.name:'放到这里','把'+held.name+'放回'+o.name+'上');
+        if(held&&(o.type==='table'||o.opened&&o.accepts===held.type)&&o.possible.includes('support'))action(row,o.container?'放回盒里':o.receives?'放到'+o.name:'放到这里','把'+held.name+'放回'+o.name+'上');
         if(o.possible.includes('sit')&&o.id===a.seat)action(row,'坐下','坐下');
       }
       shelf.append(row);
@@ -209,7 +227,18 @@ async function start(){
   $('#home').onclick=run.home;
   $('#wave').onclick=run.wave;
   let overhead=false;
+  const focusButtons=all('[data-focus]');
+  const markView=key=>focusButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.focus===key)));
+  markView('all');
+  for(const button of focusButtons)button.onclick=()=>{
+    const key=button.dataset.focus;
+    overhead=false;
+    $('#view').textContent='俯视';
+    markView(key);
+    stage.view(false,key);
+  };
   $('#view').onclick=()=>{
+    markView(overhead?'all':'');
     stage.view(overhead=!overhead);
     $('#view').textContent=overhead?'平视':'俯视';
   };
@@ -310,7 +339,8 @@ async function start(){
   }
   $('main').inert=false;
   $('#loading').hidden=true;
-  if(lab)log(null,'点右上方「自主生活关」开启。青绿色桌垫是收纳区，切换屏风可以改变视野。');
+  if(lab&&$('#kit').value==='tasks')log(null,'点「自主生活关」开始。右侧可以切换接水和开盒近景，Esc 可打断动作。');
+  else if(lab)log(null,'点右上方「自主生活关」开启。青绿色桌垫是收纳区，切换屏风可以改变视野。');
   else if(alternate)log(null,'这里换了座位。展开屏风，移动杯子，再向两人提问。');
   else if(warm)log(null,'试试“林曳，去厨房做点菜”“小屿，坐到三人沙发上”“林曳，去坐单人沙发”或“坐到吧台中间的椅子上”。');
   else log(null,'试试“杯子在哪？”或打开自主交流。你可以随时打字插话，说“停下”或“继续”。');

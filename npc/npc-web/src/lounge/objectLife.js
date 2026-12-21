@@ -1,3 +1,4 @@
+import {pursue} from './skillPlan.js';
 import {sip} from './life.js';
 
 // Candidates use ONLY this resident's current observations and own state.
@@ -14,13 +15,26 @@ export function objectGoal(a){
   if(m.rest>0||['guarded','hesitant'].includes(m.state))return null;
   const choices=[];
   for(const o of objects){
+    if(o.container&&o.support&&m.energy>.48&&m.trust>=.4&&m.state!=='shy'){
+      const dest=objects.find(t=>t.type==='table'&&t.receives&&t.id!==o.support);
+      if(!dest)continue;
+      const outside=objects.find(v=>v.support===dest.id&&v.type===dest.receives);
+      const store=!!outside;
+      if(!store&&(!can(dest,'support')||l.inspected===o.id))continue;
+      choices.push({kind:store?'store':'inspect',score:store?10:7,item:o.id,from:o.support,to:dest.id,
+        reason:store?'把'+outside.name+'收进'+o.name+'，再合上盖子':
+          '看看'+o.name+'里面，若有合适的东西就取出放到'+dest.name+'上'});
+      continue;
+    }
     if(!can(o,'pick_up')||!o.support)continue;
     const source=objects.find(t=>t.type==='table'&&t.id===o.support);
     if(!source)continue;
     const common={item:o.id,from:source.id,hands:o.hands};
-    if(o.use==='drink'&&o.servings>0&&l.thirst>=65){
+    if(o.use==='drink'&&(o.servings>0||o.refillable)&&l.thirst>=65){
+      const chain=o.refillable&&o.servings<=1;
       choices.push({...common,kind:'drink',score:l.thirst-60,to:source.id,
-        reason:'口渴了，用'+o.name+'喝一口水，再放回'+source.name});
+        chain,reason:chain?(o.servings?'喝最后一口水，找水续杯，再把杯子放回去':'杯子空了，找水接一杯喝，再放回去'):
+          '口渴了，用'+o.name+'喝一口水，再放回'+source.name});
     }
     if(o.use==='tidy'&&source.receives!==o.type&&m.energy>.48&&m.trust>=.4&&m.state!=='shy'){
       const dest=objects.find(t=>t.type==='table'&&t.receives===o.type&&can(t,'support'));
@@ -31,7 +45,7 @@ export function objectGoal(a){
   return choices.sort((x,y)=>y.score-x.score)[0]??null;
 }
 export function sameGoal(x,y){
-  return !!x&&!!y&&['kind','item','from','to'].every(k=>x[k]===y[k]);
+  return !!x&&!!y&&['kind','item','from','to','chain'].every(k=>x[k]===y[k]);
 }
 
 export async function useObject(a,goal,{pair,refresh,moveFor,signal,log}){
@@ -42,6 +56,7 @@ export async function useObject(a,goal,{pair,refresh,moveFor,signal,log}){
     return false;
   }
   const {item,from,to,kind}=goal;
+  if(goal.chain||kind==='inspect'||kind==='store')return pursue(a,goal,{pair,refresh,signal,log});
   if(kind==='rest'){
     l.goal='走去休息';
     const result=await moveFor(a,'sit','',signal,item);

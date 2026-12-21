@@ -31,14 +31,18 @@ try{
     calls.push(JSON.stringify(messages));
     if(live)console.log('Local model request',calls.length);
     if(live)return route.continue();
+    if(process.argv.includes('--chain')&&calls.length===2){
+      // Simulate an invalid first answer during inspection. No physical retry.
+      return route.fulfill({json:{choices:[{message:{content:'{}'}}]}});
+    }
     const plan=fallbackPlan(Number(messages.at(-1).content.match(/turn_id 用 (\d+)/)?.[1]||1));
     plan.utterance.text=decision==='decline'?'这次不想动。':'我这就去。';
     plan.utterance.execution={decision,order:'before'};
     return route.fulfill({json:{choices:[{message:{content:JSON.stringify(plan)}}]}});
   });
   const snapshot=()=>page.evaluate(()=>__lounge());
-  const ready=async()=>{
-    await page.goto(base+'lounge.html?scene=workshop&kit=small');
+  const ready=async(kit='small')=>{
+    await page.goto(base+'lounge.html?scene=workshop&kit='+kit);
     await page.waitForFunction(()=>window.__lounge?.().actors.every(a=>a.objects.length>=3));
     assert.equal((await snapshot()).lifeEnabled,false);
     await page.click('#settings');
@@ -51,6 +55,10 @@ try{
     await page.waitForFunction(()=>__lounge().mode==='llm');
     await page.click('#close-media');
   };
+  if(process.argv.includes('--chain')){
+    const {checkChain}=await import('./chain-e2e.mjs');
+    await checkChain({page,ready,snapshot,calls,live});
+  }else{
   await ready();
   await page.click('#life');
   await page.waitForFunction(()=>__lounge().actors.every(a=>a.life.lastUse),null,{timeout:185000});
@@ -103,6 +111,7 @@ try{
     assert(cancelled.actors[0].life.lastUse.cancelled);
     await page.click('#life');
     console.log('decline and pre-contact cancellation preserve water and ownership');
+  }
   }
   assert.deepEqual(errors,[]);
 }finally{await browser?.close();await server.close()}

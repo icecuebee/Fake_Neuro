@@ -6,7 +6,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {createChair,createLamp} from '../interaction/room.js';
 import {createOccluder} from '../perceive/occluder.js';
 import {makeProp,grips} from '../play/grasp.js';
-import {supportPoint} from './world.js';
+import {supportPoint,insideHeight} from './world.js';
 import {cupPose} from '../interaction/intentScene.js';
 
 function box(parent,color,w,h,d,x,y,z,r=0){
@@ -128,7 +128,15 @@ export async function buildStage(canvas,world){
   const controls=new OrbitControls(camera,canvas);
   controls.enableDamping=true;controls.enablePan=false;controls.maxPolarAngle=1.51;
   controls.minDistance=2;controls.maxDistance=13;
-  const view=(overhead=false)=>{
+  const tasks=world.items.get('parcel')?.container;
+  const view=(overhead=false,focus='all')=>{
+    // Spectator only. Neither view changes a resident's gaze or occlusion.
+    if(tasks&&focus!=='all'){
+      const water=focus==='water';
+      camera.position.set(...(water?[-.12,1.84,-1.24]:[.16,2.36,2.52]));
+      controls.target.set(...(water?[-1.48,1,.14]:[1.22,.92,.46]));
+      controls.update();return;
+    }
     const d=Math.max(7.15,8.95/camera.aspect);
     if(warm){
       const dist=Math.max(8.85,12.2/camera.aspect);
@@ -136,7 +144,7 @@ export async function buildStage(canvas,world){
       camera.position.set(...(overhead?[0,Math.max(12.4,dist),.06]:[-1.65,dist*.49,dist]));
       controls.target.set(0,.78,0);controls.update();return;
     }
-    camera.position.set(...(overhead?[0,Math.max(9,d),.06]:[-1.48,d*.47,d]));
+    camera.position.set(...(overhead?[0,Math.max(9,d),.06]:[tasks?2.55:-1.48,d*.47,d]));
     controls.target.set(0,.85,0);controls.update();
   };
   function resize(){
@@ -154,7 +162,35 @@ export async function buildStage(canvas,world){
   const portable=o=>makeProp(o.prop);
   const factories={
     chair:o=>createChair(new T.Color(o.color)),
-    cup:portable,box:portable,
+    cup:portable,ball:portable,
+    box:o=>{
+      if(!o.container)return portable(o);
+      const g=new T.Group(),{width:w,depth:d,height:h}=o.prop;
+      box(g,0xc98553,w,.012,d,0,-h/2+.006,0);
+      for(const s of [-1,1]){
+        box(g,0xcb8250,.012,h-.01,d,s*(w/2-.006),-.005,0,.004);
+        box(g,0xe2a268,w-.024,h-.01,.012,0,-.005,s*(d/2-.006),.004);
+      }
+      // Raised insert for a small object. The lid swings about its side hinge.
+      box(g,0x79695a,w-.03,.038,d-.03,0,-h/2+.031,0,.006);
+      const lid=new T.Group();lid.name='lid';lid.position.set(w/2,h/2,0);g.add(lid);
+      box(lid,0xf8c481,w+.004,.016,d+.004,-w/2,0,0,.004);
+      const knob=cylinder(lid,0x704130,.019,.016,.028,-w*.69,.022,-d*.27);
+      knob.name='knob';
+      return g;
+    },
+    dispenser:o=>{
+      const g=new T.Group();
+      box(g,0x315963,.42,.82,.39,0,.41,0,.035);
+      box(g,0x99c9d3,.41,.35,.16,0,.975,.12,.02);
+      box(g,0xdfedea,.41,.105,.39,0,1.18,0,.023);
+      cylinder(g,0x539ec0,.162,.16,.32,0,1.39,0);
+      cylinder(g,0xb3e6ed,.17,.17,.025,0,1.55,0);
+      cylinder(g,0x265664,.022,.022,.058,0,1.105,-.102).name='spout';
+      const jet=cylinder(g,0x55dbff,.007,.007,.105,0,1.026,-.102);
+      jet.name='stream';jet.visible=false;
+      return g;
+    },
     lamp:o=>{
       const {lamp,illuminate}=createLamp();bindings.set(o.id,illuminate);return lamp;
     },
@@ -214,6 +250,8 @@ export async function buildStage(canvas,world){
         node.visible=item.enabled;
         if(item.opaque)node.traverse(o=>{if(o.isMesh)(item.enabled?occluder.add:occluder.remove)(o);});
       }
+      if(item.type==='dispenser')node.getObjectByName('stream').visible=!!item.flowing;
+      if(item.container)node.getObjectByName('lid').rotation.z=-item.lid*1.54;
       if(!item.holder)continue;
       const liquid=node.getObjectByName('liquid');
       if(liquid){
@@ -222,6 +260,7 @@ export async function buildStage(canvas,world){
       }
       const surface=world.items.get(item.holder);
       if(surface){
+        if(surface.container)continue;
         node.position.copy(supportPoint(item,surface));
         node.quaternion.identity();
       }else{
@@ -239,6 +278,14 @@ export async function buildStage(canvas,world){
           node.rotation.set(0,Math.atan2(-axis.z,axis.x),0);
         }
       }
+    }
+    // Resolve nested poses after all parent transforms, even in reordered layouts.
+    for(const o of world.items.values())if(o.prop?.type==='ball'){
+      const node=nodes.get(o.id),parent=world.items.get(o.holder);
+      if(!parent?.container)continue;
+      node.visible=o.enabled&&parent.enabled&&parent.lid>0;
+      node.position.copy(nodes.get(parent.id).localToWorld(new T.Vector3(0,insideHeight(o,parent),0)));
+      node.quaternion.identity();
     }
     scene.updateMatrixWorld();
   }

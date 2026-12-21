@@ -4,6 +4,12 @@ import {describeProp} from '../play/grasp.js';
 // One authoritative record per object. Only perception adapters see transforms.
 // Scene definitions contain data only; controllers own the rendered meshes.
 export const supportPoint=(item,table)=>new Vector3(table.x,(table.y??0)+table.height+item.prop.height/2+.009,table.z);
+export function fitsInside(item,box){
+  return box.container===item.type&&item.prop.width<box.prop.width-.025&&
+    item.prop.depth<box.prop.depth-.025&&item.prop.height<box.prop.height-.025;
+}
+export const insideHeight=(item,box)=>box.prop.height/2-item.prop.height/2-.014;
+
 export function variant(base,patch){
   const merge=(rows,changes={})=>{
     for(const id of Object.keys(changes)){
@@ -26,7 +32,7 @@ export function createWorld(spec) {
   for (const actor of spec.actors) register(actor,actors);
   for(const item of spec.objects){
     const o=bindProfile({...item,enabled:item.enabled??true});
-    if(o.type==='cup'||o.type==='box'){
+    if(o.type==='cup'||o.type==='box'||o.type==='ball'){
       o.prop=describeProp(o.type,o.scale??1,'player','right',o.dimensions);
       if(!o.prop)throw Error('无效的抓握档案 '+o.id);
     }
@@ -58,12 +64,21 @@ export function createWorld(spec) {
     const r=get(id), dest=items.get(target);
     if(!r.enabled||!r.actions.includes('move'))return false;
     if(dest&&r.prop&&(r.prop.width>dest.size?.[0]||r.prop.depth>dest.size?.[1]))return false;
-    if(!actors.has(target) && !(dest?.enabled && dest.actions.includes('support')))return false;
+    if(r.container&&r.lid>0)return false;
+    if(items.get(r.holder)?.container&&get(r.holder).lid!==1)return false;
+    if(dest?.container){
+      if(!dest.enabled||dest.lid!==1||!fitsInside(r,dest))return false;
+    }else if(!actors.has(target) && !(dest?.enabled && dest.actions.includes('support')))return false;
     if([...items.values()].some(v=>v!==r&&v.holder===target))return false;
     r.holder=target;
     return true;
   }
-  for(const o of items.values()) if(o.holder && !place(o.id,o.holder))throw Error('物品位置无效 '+o.id);
+  for(const o of items.values())if(o.holder){
+    const parent=items.get(o.holder);
+    const valid=parent?.container?fitsInside(o,parent)&&parent.enabled&&o.enabled&&
+      ![...items.values()].some(other=>other!==o&&other.holder===parent.id):place(o.id,o.holder);
+    if(!valid)throw Error('物品位置无效 '+o.id);
+  }
   // Intersect an entire step with each footprint, including low frame rate steps.
   function blocked(a,b,radius=.18,ignore=null){
     if(Math.abs(b.x)>spec.bounds.x-radius||Math.abs(b.z)>spec.bounds.z-radius)return true;

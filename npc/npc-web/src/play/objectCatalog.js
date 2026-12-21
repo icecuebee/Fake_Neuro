@@ -6,12 +6,14 @@ export const PROPS = {
 };
 
 export const catalog={
-  cup:{use:'drink',servings:3,purpose:'盛放饮品，单手握住杯身或杯把',actions:['move'],skills:['pick_up','put_down','give']},
+  cup:{use:'drink',capacity:3,servings:3,purpose:'盛放饮品，单手握住杯身或杯把',actions:['move'],skills:['pick_up','put_down','give','sip']},
   box:{use:'tidy',purpose:'收纳和搬运物品，根据宽度选择抓握方式',actions:['move'],skills:['pick_up','put_down']},
+  ball:{use:'display',purpose:'可取出展示，也可放入匹配的盒子',actions:['move'],skills:['pick_up','put_down']},
+  dispenser:{purpose:'自动出水，空杯对准出水口才能接水',actions:['refill'],skills:['refill']},
   table:{purpose:'支撑物品，一次使用一个放置点',actions:['support'],skills:['support']},
   chair:{use:'rest',purpose:'供一人坐下休息',actions:['sit'],skills:['sit']}
 };
-export const labels={pick_up:'拿起',put_down:'放下',give:'递交',support:'放置物品',sit:'坐下'};
+export const labels={refill:'接水',open:'打开',close:'合上',sip:'喝水',pick_up:'拿起',put_down:'放下',give:'递交',support:'放置物品',sit:'坐下'};
 
 export function bindProfile(o){
   if(!Object.hasOwn(catalog,o.type))return o;
@@ -20,5 +22,15 @@ export function bindProfile(o){
   if(!Array.isArray(actions)||actions.some(k=>!profile.actions.includes(k)))throw Error('不支持的物品操作 '+o.id);
   if(o.type==='table'&&(!o.size?.every(n=>Number.isFinite(n)&&n>0)||o.size.length!==2||!Number.isFinite(o.height)||o.height<=0))
     throw Error('缺少有效桌面尺寸 '+o.id);
-  return {...o,use:profile.use,servings:o.servings??profile.servings,actions:[...actions],purpose:o.purpose??profile.purpose,skills:actions.length?[...profile.skills]:[]};
+  const skills=actions.length?[...profile.skills]:[];
+  if(o.container&&o.type==='box'){
+    skills.push('open','close','support');
+    o={...o,lid:0};
+  }
+  if(o.type==='dispenser'&&(!Number.isInteger(o.stock)||o.stock<0||!o.size?.every(n=>n>0)||o.size.length!==2))
+    throw Error('缺少有效供水参数 '+o.id);
+  const servings=o.servings??profile.servings;
+  if(o.type==='cup'&&(!Number.isInteger(servings)||servings<0||servings>profile.capacity))
+    throw Error('杯内水量无效 '+o.id);
+  return {...o,use:profile.use,capacity:profile.capacity,servings,actions:[...actions],purpose:o.purpose??profile.purpose,skills};
 }

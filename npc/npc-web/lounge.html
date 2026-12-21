@@ -67,9 +67,16 @@
       <p id="life-hint" hidden>拖动饥饿值，越高越饿。开启后可主动做饭，API 模式会产生费用。</p>
     </section>
     <section id="workshop" hidden>
-      <h2>物品工坊 <select id="kit" aria-label="切换物品和座位，重置本轮互动"><option value="large">大杯 · 宽盒</option><option value="small">小杯 · 窄盒</option></select></h2>
+      <h2>物品工坊 <select id="kit" aria-label="切换物品和座位，重置本轮互动"><option value="tasks">续水 · 开盒</option><option value="large">大杯 · 宽盒</option><option value="small">小杯 · 窄盒</option></select></h2>
       <div class="row"><select id="observer" aria-label="查看角色视野"></select><button id="inspect">能用什么？</button></div>
       <div id="shelf"></div>
+      <div id="task-tools" hidden>
+        <button id="empty-cup">倒空桌上的杯子</button>
+        <div class="task-views" role="group" aria-label="切换观察角度">
+          <button data-focus="water">接水近景</button><button data-focus="box">开盒近景</button><button data-focus="all">全景</button>
+        </div>
+        <p id="task-note" aria-live="polite"></p>
+      </div>
     </section>
     <section class="settings"><h2>场景布置</h2>
       <div class="row">杯子<button data-place="left">左桌</button><button data-place="right">右桌</button><button data-place="player_1">我手中</button></div>

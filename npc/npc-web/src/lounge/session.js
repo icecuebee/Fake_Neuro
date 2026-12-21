@@ -267,7 +267,7 @@ export async function createSession(stage,world,log){
     if(l.restSeat&&a.move?.seated)return '坐着恢复精力';
     if(l.objectDelay>0&&l.lastUse&&l.goal)return l.goal;
     const meal=priority(a,pair.carrying(a)),goal=objectGoal(a);
-    if(goal&&(!kitchen||goal.score>meal.score))return {drink:'想喝水',tidy:'想整理桌面',rest:'想坐下'}[goal.kind];
+    if(goal&&(!kitchen||goal.score>meal.score))return {inspect:'想看看盒子',store:'想收好物品',drink:'想喝水',tidy:'想整理桌面',rest:'想坐下'}[goal.kind];
     if(kitchen&&meal.score>0)return meal.goal;
     if(a.mind.boundary||a.mind.rest>0)return '先安静一会儿';
     if(pair.carrying(a))return '手里拿着物品';
@@ -319,14 +319,15 @@ export async function createSession(stage,world,log){
     planning=a;busy=true;turns.open();a.task=true;
     const signal=turns.signal;
     let acted=false,decision='act';
-    a.life.goal=a.status=goal?'考虑'+({drink:'喝水',rest:'休息',tidy:'整理'})[goal.kind]:'考虑做饭';
+    a.life.steps=[];
+    a.life.goal=a.status=goal?'考虑'+({inspect:'开盒检查',store:'收好物品',drink:'喝水',rest:'休息',tidy:'整理'})[goal.kind]:'考虑做饭';
     try{
       const plan=fallbackPlan(1);
       plan.utterance.text=goal?'我想'+goal.reason+'。':'有点饿了，我去炒个菜。';
       if(media.mode==='llm'){
         const result=await media.think(a,'',{signal,stream:false,sceneContext:context(a),requestBudgetMs:15000,
           peerTurn:goal?'这是你自己的生活决定，玩家没有发言。可考虑的打算是「'+goal.reason+'」。根据自己的感受、性格与所见，决定现在做或暂缓。必须给 utterance.execution 对象，decision 选 act 或 decline，order 为 before。':'这是你自己的生活决定，玩家没有发言。根据饥饿、精力和心情决定是否现在为自己做饭。必须填 utterance.execution 对象，decision 选 act 或 decline，order 为 before。',
-          bodyContext:goal?'用一句自然的第一人称短句表达打算或拒绝。只能决定这件事，不能假装已完成、改做别的事或替别人决定。骨骼由场景执行，utterance.body 给 []。':'厨房空闲，可以炒一盘菜。愿意现在去做饭就用 act，否则 decline。只说简短打算，别宣称已经做好或替同伴决定。系统负责做菜和上菜，utterance.body 给 []。'});
+          bodyContext:goal?'用一句自然的第一人称短句表达打算或拒绝。不要猜测未观察到的内容。只能决定这件事，不能假装已完成、改做别的事或替别人决定。骨骼由场景执行，utterance.body 给 []。':'厨房空闲，可以炒一盘菜。愿意现在去做饭就用 act，否则 decline。只说简短打算，别宣称已经做好或替同伴决定。系统负责做菜和上菜，utterance.body 给 []。'});
         if(signal.aborted)return;
         const reply=invitationReply(result);
         decision=reply.decision;plan.utterance.text=reply.text;
@@ -352,8 +353,8 @@ export async function createSession(stage,world,log){
     finally{
       if(goal){
         a.life.lastUse={kind:goal.kind,decision,item:goal.item,to:goal.to,acted:!!acted,cancelled:signal.aborted};
-        a.life.objectDelay=acted?18:75;
-        a.life.goal=acted?({drink:'喝过水了',tidy:'整理好了',rest:'坐下休息'})[goal.kind]:
+        a.life.objectDelay=acted?(goal.kind==='inspect'?9:18):75;
+        a.life.goal=acted?({inspect:'已取出展示',store:'已收好合盖',drink:'喝过水了',tidy:'整理好了',rest:'坐下休息'})[goal.kind]:
           signal.aborted?'已中断':decision==='act'?'暂未完成':'暂缓行动';
         a.status='';
       }else if(kitchen.actor!==a){a.life.goal='稍后再安排';a.life.cooldown=75;a.status=''}
@@ -859,11 +860,18 @@ export async function createSession(stage,world,log){
     world.switchItem(id,!item.enabled);
     sync();perceive(now());
   }
+  function emptyCup(){
+    const cup=world.get('cup');
+    if(busy||pair.active||!world.items.has(cup.holder))return;
+    cup.servings=0;
+    sync();perceive(now());
+    log(null,'已设置空杯，调高角色的口渴值可以观察她寻找水源。');
+  }
   function snapshot(){
     return {busy,lifeEnabled,planning:planning?.id,cooking:kitchen?.snapshot(),navigation:nav?.snapshot(),pair:pair.snapshot(),live:live(),mode:media.mode,voice:media.playing,social:!!meeting,models:actors.length+1,holder:world.get('cup').holder,screen:world.items.get('screen')?.enabled??false,
       light:world.get('light').enabled,actors:actors.map(a=>({
         life:{hunger:Math.round(a.life.hunger),bites:a.life.bites,thirst:Math.round(a.life.thirst),
-          sips:a.life.sips,lipGap:a.life.lipGap,lastUse:a.life.lastUse,goal:
+          steps:a.life.steps,sips:a.life.sips,lipGap:a.life.lipGap,lastUse:a.life.lastUse,goal:
           kitchen?.guest===a?'正在用餐':kitchen?.autonomous&&kitchen.actor===a||planning===a?a.life.goal:
           lifeLabel(a)},
         id:a.id,name:a.name,style:a.style,pose:a.relax.pose,mealReaction:a.mealReaction,blending:a.relax.handoff.active,seat:a.seat,phone:a.phone?.mode,searching:!!a.search,contact:a.contact.phase,selfMotion:a.directorIK.active,mood:feeling(a.mind),energy:Math.round(a.mind.energy*100),
@@ -889,7 +897,7 @@ export async function createSession(stage,world,log){
   if(joint)connectPlayer({demo:false,onPending:stop,tracking:live,sample:()=>{const m=visions();return m.size?m:null;},
     ready:()=>available()&&!document.getElementById('line').value.trim()&&!document.querySelector('dialog[open]'),
     responding:()=>busy||media.playing,mode:()=>media.mode,play:receive});
-  return {setLife,adjustNeed,adjustHunger:(id,n)=>adjustNeed(id,'hunger',n),profile:(id,style)=>setProfile(roster.find(a=>a.id===id),style),update,say,place,toggle,home,setRoster,snapshot,labels,available,converse,stop,interrupt,hasPeer:()=>actors.length>1,social:()=>!!meeting,wave(){
+  return {emptyCup,setLife,adjustNeed,adjustHunger:(id,n)=>adjustNeed(id,'hunger',n),profile:(id,style)=>setProfile(roster.find(a=>a.id===id),style),update,say,place,toggle,home,setRoster,snapshot,labels,available,converse,stop,interrupt,hasPeer:()=>actors.length>1,social:()=>!!meeting,wave(){
     if(meeting)stop();
     if(live())return log(null,'正在跟踪真人，请直接向摄像头挥手。');
     if(world.get('cup').holder===me.id)return log(null,'请先把杯子放回桌上。');

@@ -116,3 +116,9 @@ h2{font-size:16px;margin-bottom:12px;letter-spacing:.06em}
 #shelf button{background:#e2efe6;color:#205747}
 #shelf button:enabled:hover{background:#c6e5d4}
 #shelf span{cursor:help}
+#task-tools{margin-top:8px}
+.task-views{display:flex;gap:5px;margin-top:6px;flex-wrap:wrap}
+.task-views button{flex:1;white-space:nowrap}
+.task-views button[aria-pressed=true]{background:#195a4c;color:white}
+#task-note{background:#ecf5f1;color:#195a4c;font-size:13px;border-radius:8px;padding:8px;margin-top:6px}
+#empty-cup:disabled{opacity:.5}
