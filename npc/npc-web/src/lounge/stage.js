@@ -133,8 +133,9 @@ export async function buildStage(canvas,world){
     // Spectator only. Neither view changes a resident's gaze or occlusion.
     if(tasks&&focus!=='all'){
       const water=focus==='water';
-      camera.position.set(...(water?[-.12,1.84,-1.24]:[.16,2.36,2.52]));
-      controls.target.set(...(water?[-1.48,1,.14]:[1.22,.92,.46]));
+      const hasTools=world.items.get('parcel')?.requires;
+      camera.position.set(...(water?(hasTools?[-.09,2.04,-1.64]:[-.12,1.84,-1.24]):[.16,2.36,2.52]));
+      controls.target.set(...(water?(hasTools?[-1.8,.98,.18]:[-1.48,1,.14]):[1.22,.92,.46]));
       controls.update();return;
     }
     const d=Math.max(7.15,8.95/camera.aspect);
@@ -163,6 +164,7 @@ export async function buildStage(canvas,world){
   const factories={
     chair:o=>createChair(new T.Color(o.color)),
     cup:portable,ball:portable,
+    tool:o=>makeProp({...o.prop,tint:o.tint}),
     box:o=>{
       if(!o.container)return portable(o);
       const g=new T.Group(),{width:w,depth:d,height:h}=o.prop;
@@ -177,6 +179,7 @@ export async function buildStage(canvas,world){
       box(lid,0xf8c481,w+.004,.016,d+.004,-w/2,0,0,.004);
       const knob=cylinder(lid,0x704130,.019,.016,.028,-w*.69,.022,-d*.27);
       knob.name='knob';
+      if(o.requires)cylinder(lid,0x354353,.041,.041,.01,-w*.27,.013,-d*.18).name='pad';
       return g;
     },
     dispenser:o=>{
@@ -184,10 +187,11 @@ export async function buildStage(canvas,world){
       box(g,0x315963,.42,.82,.39,0,.41,0,.035);
       box(g,0x99c9d3,.41,.35,.16,0,.975,.12,.02);
       box(g,0xdfedea,.41,.105,.39,0,1.18,0,.023);
-      cylinder(g,0x539ec0,.162,.16,.32,0,1.39,0);
+      cylinder(g,o.tint??0x539ec0,.162,.16,.32,0,1.39,0);
       cylinder(g,0xb3e6ed,.17,.17,.025,0,1.55,0);
       cylinder(g,0x265664,.022,.022,.058,0,1.105,-.102).name='spout';
       const jet=cylinder(g,0x55dbff,.007,.007,.105,0,1.026,-.102);
+      if(o.trial)cylinder(g,0xe7f4ff,.03,.03,.012,0,1.18,-.201).rotateX(Math.PI/2).name='indicator';
       jet.name='stream';jet.visible=false;
       return g;
     },
@@ -250,6 +254,8 @@ export async function buildStage(canvas,world){
         node.visible=item.enabled;
         if(item.opaque)node.traverse(o=>{if(o.isMesh)(item.enabled?occluder.add:occluder.remove)(o);});
       }
+      if(item.trial)node.getObjectByName('indicator').material.color.setHex(item.failed?0xf13b20:0xe7f4ff);
+      if(item.requires)node.getObjectByName('pad').material.color.setHex(item.latched?0x493939:0x59d39a);
       if(item.type==='dispenser')node.getObjectByName('stream').visible=!!item.flowing;
       if(item.container)node.getObjectByName('lid').rotation.z=-item.lid*1.54;
       if(!item.holder)continue;

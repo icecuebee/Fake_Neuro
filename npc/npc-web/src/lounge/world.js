@@ -32,7 +32,7 @@ export function createWorld(spec) {
   for (const actor of spec.actors) register(actor,actors);
   for(const item of spec.objects){
     const o=bindProfile({...item,enabled:item.enabled??true});
-    if(o.type==='cup'||o.type==='box'||o.type==='ball'){
+    if(o.type==='cup'||o.type==='box'||o.type==='ball'||o.type==='tool'){
       o.prop=describeProp(o.type,o.scale??1,'player','right',o.dimensions);
       if(!o.prop)throw Error('无效的抓握档案 '+o.id);
     }
@@ -64,10 +64,10 @@ export function createWorld(spec) {
     const r=get(id), dest=items.get(target);
     if(!r.enabled||!r.actions.includes('move'))return false;
     if(dest&&r.prop&&(r.prop.width>dest.size?.[0]||r.prop.depth>dest.size?.[1]))return false;
-    if(r.container&&r.lid>0)return false;
+    if(r.container&&r.holder!==target&&(r.lid>0||r.latched))return false;
     if(items.get(r.holder)?.container&&get(r.holder).lid!==1)return false;
     if(dest?.container){
-      if(!dest.enabled||dest.lid!==1||!fitsInside(r,dest))return false;
+      if(!dest.enabled||dest.latched||dest.lid!==1||!fitsInside(r,dest))return false;
     }else if(!actors.has(target) && !(dest?.enabled && dest.actions.includes('support')))return false;
     if([...items.values()].some(v=>v!==r&&v.holder===target))return false;
     r.holder=target;

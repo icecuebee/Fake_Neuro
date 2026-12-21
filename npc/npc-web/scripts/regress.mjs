@@ -58,7 +58,7 @@ const STEPS = [
   /* ── fast：纯模块，秒级 ── */
   { name: 'check', group: 'fast', expect: 1155, re: /(\d+)\s*项断言/, why: '符号约定 / 词表 / 校验 / 编译 / amp' },
   { name: 'body:check', group: 'fast', expect: 41, re: /(\d+)\s*项通过/, why: '生成式肢体语言：独立姿态 / 混合 / 重音 / 多帧率' },
-  { name: 'grasp:check', group: 'fast', expect: 194, re: /(\d+)\s*项通过/, why: '抓点间距 / 尺寸 / 接触法线' },
+  { name: 'grasp:check', group: 'fast', expect: 242, re: /(\d+)\s*项通过/, why: '抓点间距 / 尺寸 / 接触法线' },
   { name: 'reach:check', group: 'fast', expect: 104, re: /(\d+)\s*项通过/, why: '腕部定位 / 骨长 / 屈肘范围 / 躯干避让' },
   { name: 'roleplay:check', group: 'fast', expect: 60, re: /(\d+)\s*项通过/, why: '语C输入 / 强度与节奏 / 动作和对白对齐' },
   { name: 'initiative:check', group:'fast', expect:107, re: /(\d+)\s*项通过/, why:'自主需求 / 沉默 / 反悔与超时 / 交接确认' },

@@ -90,8 +90,10 @@ export function createPair({actors,world,nodes,body,log}){
     const surface=target.container?world.get(target.holder):target;
     const pick=kind==='pick_up',lid=kind==='open'||kind==='close';
     const holding=object.holder===a.id;
-    const ready=lid?object.skills.includes(kind)&&object.holder===target.id&&!carrying(a):
-      kind==='refill'?holding&&object.use==='drink'&&object.servings===0&&target.skills.includes(kind)&&target.stock>0:
+    const ready=lid?object.skills.includes(kind)&&object.holder===target.id&&!object.latched&&!carrying(a):
+      kind==='release'?holding&&object.skills.includes(kind)&&!object.failed&&target.latched&&
+        target.lid===0&&target.requires===object.toolFor:
+      kind==='refill'?holding&&object.use==='drink'&&object.servings===0&&target.skills.includes(kind)&&target.stock>0&&!target.failed:
       kind==='sip'?holding&&object.skills.includes(kind)&&object.servings>0&&job.sip:
       kind==='look'?true:
       object.skills.includes(kind)&&target.skills.includes('support')&&(!target.container||target.lid===1)&&
@@ -100,7 +102,7 @@ export function createPair({actors,world,nodes,body,log}){
        !a.rig.stance.supported||a.move?.phase||a.move?.seated||a.move?.crouched){
       log(null,'无法接触这个物品或桌面，先停下。');return Promise.resolve({ok:false});
     }
-    const action={pick_up:'拿起',put_down:'放下',open:'打开盒盖',close:'合上盒盖',refill:'接水'};
+    const action={release:'贴合感应片',pick_up:'拿起',put_down:'放下',open:'打开盒盖',close:'合上盒盖',refill:'接水'};
     const steps=(kind==='sip'?[]:kind==='look'?['寻找水源']:['走向桌边',action[kind],'起身','离开桌边'])
       .map(phase=>({phase,timeout:10}));
     if(kind==='sip'||pick&&job.sip&&object.use==='drink'&&object.servings>0)
@@ -156,14 +158,19 @@ export function createPair({actors,world,nodes,body,log}){
       return finish(false,'杯子已被移动，取消递杯。');
     const {object}=j;
     if(object&&(!object.enabled||!surface.enabled||!j.target.enabled||
-        j.target.container&&(j.target.lid!==1||j.target.holder!==surface.id)||
+        j.target.container&&(j.target.holder!==surface.id||(kind==='release'?
+          !record.contact&&(!j.target.latched||j.target.lid!==0):j.target.lid!==1))||
         object.holder!==(record.contact&&kind==='pick_up'?a.id:record.contact&&kind==='put_down'?j.target.id:j.origin)||
         kind==='put_down'&&!record.contact&&world.held(j.target.id)))
       return finish(false,'物品或桌面状态已改变，已停下。');
     const next=()=>{
       j.steps.shift();
       if(!j.steps.length&&kind==='sip')return finish(!!record.drank,record.drank?'喝水动作完成。':'没有喝到水。');
-      const result={open:'打开了盒盖。',close:'合上了盒盖。',refill:'接好了水。',look:'环顾了周围。'}[kind];
+      if(!j.steps.length&&record.blocked){
+        record.recoverable=true;
+        return finish(false,a.name+' · '+record.blocked);
+      }
+      const result={release:'用磁吸棒松开了搭扣。',open:'打开了盒盖。',close:'合上了盒盖。',refill:'接好了水。',look:'环顾了周围。'}[kind];
       if(!j.steps.length&&result)return finish(true,a.name+result);
       if(!j.steps.length)finish(true,object?a.name+(kind==='pick_up'?'拿起了':'放好了')+object.name+'。':kind==='near'?'两人走近了。':giving?b.name+'接稳了杯子。':
         kind==='shake'?'两人握了握手。':'两人击了掌。');
@@ -183,6 +190,23 @@ export function createPair({actors,world,nodes,body,log}){
       const seen=a.objects.some(o=>o.possible.includes('refill'));
       const usable=object.holder===a.id||a.objects.some(o=>o.id===object.id&&o.possible.includes('pick_up'));
       if(seen&&usable||a.rig.stance.walkTo(j.back,yaw,dt)&&j.time>=4)next();
+    }else if(phase==='贴合感应片'){
+      const pad=nodes.get(j.target.id).getObjectByName('pad').getWorldPosition(new Vector3());
+      pad.y+=.005;
+      const h=object.prop.height/2,center=pad.clone();center.y+=h+.003;
+      a.rig.stance.bend(Math.max(.04,a.rig.arms.right.shoulder.y-center.y-.17),dt,true);
+      const hands=grips(object.prop,'npc');
+      const m=drive(a,hands,center,1);
+      const tip=nodes.get(object.id).localToWorld(new Vector3(0,-h,0));
+      record.gap=tip.distanceTo(pad);
+      if(hold(stableGrip(a.rig,m,.018,hands)&&record.gap<.018,.45)){
+        record.contact=true;
+        if(object.fault){
+          object.failed=true;
+          record.blocked=object.name+'没有吸力';
+        }else j.target.latched=false;
+        next();
+      }
     }else if(phase==='接水'){
       const nozzle=nodes.get(surface.id).getObjectByName('spout').getWorldPosition(new Vector3());
       const center=nozzle.clone();center.y-=object.prop.height/2+.085;
@@ -194,7 +218,13 @@ export function createPair({actors,world,nodes,body,log}){
       record.offset=Math.hypot(rim.x-nozzle.x,rim.z-nozzle.z);
       const aligned=stableGrip(a.rig,m,.018,hands)&&record.offset<object.prop.width*.32&&
         nozzle.y-rim.y>.04&&nozzle.y-rim.y<.12&&up.clone().applyQuaternion(cup.quaternion).y>.96;
-      surface.flowing=!!aligned;
+      surface.flowing=!!aligned&&!surface.fault;
+      if(surface.fault&&hold(aligned,.55)){
+        record.contact=surface.failed=true;
+        record.blocked=surface.name+'没有出水';
+        next();return;
+      }
+      if(surface.fault)return;
       if(hold(aligned,1.2)){
         if(!surface.stock||object.servings!==0)return finish(false,'无法继续接水。');
         const amount=Math.min(surface.stock,object.capacity);
@@ -246,7 +276,7 @@ export function createPair({actors,world,nodes,body,log}){
     }else if(phase==='走向桌边'){
       // Approach the coffee table across its short dimension.
       const sideOn=surface.size[1]>surface.size[0];
-      const offset=object?.container ? .17:object?.prop.hands===2?0:.10;
+      const offset=kind==='release' ? .21 : object?.container ? .17:object?.prop.hands===2?0:.10;
       const distance=object?Math.min(...surface.size)/2+.14:.48;
       const pickup=sideOn?new Vector3(surface.x-distance,0,surface.z-offset):new Vector3(surface.x+offset,0,surface.z-distance);
       if(walk(a,pickup,sideOn?Math.PI/2:0,dt))next();

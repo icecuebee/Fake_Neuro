@@ -19,6 +19,20 @@
     {"id":"storage","type":"table","name":"收纳桌","x":1.8,"z":0.3,"size":[0.57,0.48],"height":0.77,"receives":"box","purpose":"专门放置收纳盒的空位"},
     {"id":"parcel","type":"box","name":"收纳盒","holder":"right","x":0,"z":0}
   ],
+  "tools":{
+    "cup":{"servings":0},
+    "fountain":{"name":"蓝色饮水机","priority":1,"trial":"first"},
+    "parcel":{"name":"磁吸盒","requires":"magnetic","latched":true,"purpose":"先用匹配的磁吸棒贴住感应片，再掀盖查看"},
+    "storage":{"x":2.02,"z":0.56},
+    "east":{"z":1.55},"west":{"z":1.55}
+  },
+  "equipment":[
+    {"id":"reserve","type":"dispenser","name":"绿色饮水机","x":-2.55,"z":0.62,"size":[0.48,0.44],"stock":6,"tint":3455617,"priority":2,"trial":"second"},
+    {"id":"nearStand","type":"table","name":"橙色工具台","x":1.54,"z":0.02,"height":0.86,"size":[0.4,0.38]},
+    {"id":"farStand","type":"table","name":"紫色工具台","x":0.51,"z":0.04,"height":0.86,"size":[0.4,0.38]},
+    {"id":"amber","type":"tool","name":"橙色磁吸棒","holder":"nearStand","x":0,"z":0,"tint":15961643,"priority":1,"trial":"first"},
+    {"id":"violet","type":"tool","name":"紫色磁吸棒","holder":"farStand","x":0,"z":0,"tint":9076704,"priority":2,"trial":"second"}
+  ],
   "compact":{
     "cup":{"name":"小杯","scale":0.82},
     "parcel":{"name":"茶叶盒","dimensions":{"width":0.11,"height":0.105,"depth":0.10}},

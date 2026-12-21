@@ -12,6 +12,7 @@
     "dev": "vite --open",
     "lounge": "node scripts/prepare-avatar.mjs && vite --host 127.0.0.1 --port 5186 --strictPort",
     "unified:check": "node --test scripts/unified.test.mjs scripts/lounge.test.mjs scripts/disposition.test.mjs scripts/cooking.test.mjs scripts/life.test.mjs scripts/objects.test.mjs scripts/chain.test.mjs",
+    "tools:e2e": "node scripts/prepare-avatar.mjs && node scripts/object-life-e2e.mjs --tools",
     "chain:e2e": "node scripts/prepare-avatar.mjs && node scripts/object-life-e2e.mjs --chain",
     "object-life:e2e": "node scripts/prepare-avatar.mjs && node scripts/object-life-e2e.mjs",
     "objects:e2e": "node scripts/prepare-avatar.mjs && node scripts/objects-e2e.mjs",

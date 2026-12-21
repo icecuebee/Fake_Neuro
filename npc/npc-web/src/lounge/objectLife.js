@@ -1,4 +1,4 @@
-import {pursue} from './skillPlan.js';
+import {opener,pursue} from './skillPlan.js';
 import {sip} from './life.js';
 
 // Candidates use ONLY this resident's current observations and own state.
@@ -16,13 +16,15 @@ export function objectGoal(a){
   const choices=[];
   for(const o of objects){
     if(o.container&&o.support&&m.energy>.48&&m.trust>=.4&&m.state!=='shy'){
+      const tool=o.latched&&opener(objects,o);
+      if(o.latched&&!tool)continue;
       const dest=objects.find(t=>t.type==='table'&&t.receives&&t.id!==o.support);
       if(!dest)continue;
       const outside=objects.find(v=>v.support===dest.id&&v.type===dest.receives);
       const store=!!outside;
       if(!store&&(!can(dest,'support')||l.inspected===o.id))continue;
       choices.push({kind:store?'store':'inspect',score:store?10:7,item:o.id,from:o.support,to:dest.id,
-        reason:store?'把'+outside.name+'收进'+o.name+'，再合上盖子':
+        reason:tool?'用磁吸棒打开'+o.name+'查看，挑合适的东西展示，工具失效就换一根':store?'把'+outside.name+'收进'+o.name+'，再合上盖子':
           '看看'+o.name+'里面，若有合适的东西就取出放到'+dest.name+'上'});
       continue;
     }
@@ -32,6 +34,7 @@ export function objectGoal(a){
     const common={item:o.id,from:source.id,hands:o.hands};
     if(o.use==='drink'&&(o.servings>0||o.refillable)&&l.thirst>=65){
       const chain=o.refillable&&o.servings<=1;
+      if(chain&&!o.servings&&!objects.some(v=>can(v,'refill'))&&objects.some(v=>v.failed&&v.type==='dispenser'))continue;
       choices.push({...common,kind:'drink',score:l.thirst-60,to:source.id,
         chain,reason:chain?(o.servings?'喝最后一口水，找水续杯，再把杯子放回去':'杯子空了，找水接一杯喝，再放回去'):
           '口渴了，用'+o.name+'喝一口水，再放回'+source.name});
@@ -56,7 +59,11 @@ export async function useObject(a,goal,{pair,refresh,moveFor,signal,log}){
     return false;
   }
   const {item,from,to,kind}=goal;
-  if(goal.chain||kind==='inspect'||kind==='store')return pursue(a,goal,{pair,refresh,signal,log});
+  if(goal.chain||kind==='inspect'||kind==='store'){
+    a.handlingObjects=true;
+    try{return await pursue(a,goal,{pair,refresh,signal,log})}
+    finally{a.handlingObjects=false}
+  }
   if(kind==='rest'){
     l.goal='走去休息';
     const result=await moveFor(a,'sit','',signal,item);

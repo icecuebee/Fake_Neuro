@@ -397,14 +397,18 @@ export async function createSession(stage,world,log){
       const peer=other&&perceived(a,other.id);
       const target=peer&&(peer.seen||peer.heard)?other.rig.getHeadWorld(new T.Vector3()):
         a.entry?.seen||a.entry?.heard?playerAvatar.rig.getHeadWorld(new T.Vector3()):null;
-      const reading=cooking?kitchen.gaze(a):a.phone?.target;
+      // During a chain, look ahead at working height instead of tracking the player
+      // across the room. This is a turn of the head, never a wider visibility gate.
+      const yaw=a.rig.stance.state.yaw;
+      const reading=a.handlingObjects?new T.Vector3(Math.sin(yaw),1.04,Math.cos(yaw)).add(a.vrm.scene.position):
+        cooking?kitchen.gaze(a):a.phone?.target;
       const face=a.phone?.feed.expressions(play.expressions)??play.expressions;
       const age=t-a.smileAt;
       const smile=kitchen?.actor===a&&kitchen.guest&&age>=0&&age<4.5?
         .72*T.MathUtils.smoothstep(age,0,.5)*T.MathUtils.smoothstep(4.5-age,0,.9):0;
       a.rig.apply({dt,gestureBones:phone?{...play.gestureBones,...phone}:play.gestureBones,idleBones:drift.bones,restHands:drift.restHands,
         expressions:smile?{...face,happy:Math.max(face?.happy??0,smile)}:face,blink:drift.blink,mouth:pair.sipping(a)?{shape:'oh',open:.26}:a.lips.active?a.lips.sample():kitchen?.guest===a?kitchen.mouth:play.mouth,gaze:reading?'player':play.gaze,
-        gazeTarget:reading??(a.search?null:target),headWant:cooking?.86:target&&!a.search&&!a.phone?.lift&&!a.move?.phase?a.attention.update(peer?.seen||peer?.heard?peer:a.entry,dt):0,saccade:reading?null:drift.saccade,camera:reading?null:stage.camera});
+        gazeTarget:reading??(a.search?null:target),headWant:a.handlingObjects?.65:cooking?.86:target&&!a.search&&!a.phone?.lift&&!a.move?.phase?a.attention.update(peer?.seen||peer?.heard?peer:a.entry,dt):0,saccade:reading?null:drift.saccade,camera:reading?null:stage.camera});
       const engaged=working||a.directorIK.active||a.speaking||a.player.playing||a.rig.stance.state.stepping||a.rig.stance.state.drop>.01;
       a.relax.apply(dt,engaged,actors.find(b=>b!==a)?.relax.reserved);
       kitchen?.pose(a,dt);

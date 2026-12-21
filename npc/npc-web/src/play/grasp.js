@@ -83,6 +83,12 @@ export function makeProp(prop) {
     const path = new THREE.CatmullRomCurve3([vec(0.042,0.041),vec(0.086,0.036),vec(0.097,0),
       vec(0.084,-0.036),vec(0.039,-0.04)].map(p=>p.multiply(vec(sign*Math.abs(prop.handleX)/PROPS.cup.handle,prop.height/PROPS.cup.height,1))));
     part(new THREE.TubeGeometry(path,32,0.009*prop.scale,10,false),clay);
+  } else if (prop.type==='tool') {
+    const cap=.012*prop.scale;
+    part(new THREE.CylinderGeometry(r,r,h-2*cap,40),prop.tint??0xf39a32);
+    for(const sign of [-1,1])
+      part(new THREE.CylinderGeometry(r,r,cap,40),0x334451,0,sign*(h-cap)/2);
+    part(new THREE.CylinderGeometry(r*.7,r*.7,cap/2,40),0xe7f4ff,0,h/2+.001).name='indicator';
   } else if (prop.type==='box') {
     part(new THREE.BoxGeometry(w,h,d),0xca8653);
     part(new THREE.BoxGeometry(w+0.003,h*0.15,d+0.003),0xf0af70,0,0.425*h);

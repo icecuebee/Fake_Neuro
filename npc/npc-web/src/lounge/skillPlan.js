@@ -18,21 +18,55 @@ export function shortest(start,done,edges){
 const can=(o,k)=>o?.possible.includes(k);
 const supports=(o,k)=>o?.skills?.includes(k);
 const step=(verb,item,table)=>({verb,item,table});
+// Rank by the visible profile, not by hidden fault configuration.
+function option(view,accept,memory){
+  return view.filter(o=>!o.failed&&!memory.tried?.has(o.id)&&accept(o))
+    .sort((a,b)=>(a.priority??1)-(b.priority??1))[0];
+}
+export function opener(view,box,memory={}){
+  return option(view,o=>o.toolFor===box.requires&&supports(o,'release')&&
+    can(o,'pick_up')&&view.some(t=>t.id===o.support&&t.type==='table'),memory);
+}
+function freeStand(view,home,reserved){
+  // Don't use the last known work surface as a spare when its contents go out of sight.
+  const candidates=view.filter(t=>t.id!==reserved&&t.type==='table'&&can(t,'support'));
+  return candidates.find(t=>t.id===home)??candidates.find(t=>!t.receives);
+}
 export function compose(view,g,memory){
   const find=id=>view.find(v=>v.id===id);
   const root=find(g.item);
+  const tool=find(memory.tool);
+  if(tool?.holder==='npc'){
+    if(root?.latched&&!tool.failed&&!memory.tried?.has(tool.id)&&can(tool,'release')&&
+       root.requires===tool.toolFor&&root.support)return [step('release',tool.id,root.id)];
+    const desk=freeStand(view,memory.home,g.from);
+    return desk?[step('put_down',tool.id,desk.id)]:null;
+  }
   if(!root)return null;
+  if(root.latched){
+    const next=opener(view,root,memory);
+    return next?[step('pick_up',next.id,next.support)]:null;
+  }
   const drink=g.kind==='drink',store=g.kind==='store';
   const container=drink?null:root;
-  const source=view.find(o=>can(o,'refill'));
+  const source=option(view,o=>can(o,'refill'),memory);
   // A closed box authorizes inspection, never an assumption about its contents.
   if(container&&!container.opened)
     return can(container,'open')?[step('open',root.id,root.support)]:null;
   const item=drink?root:find(memory.payload)??view.find(o=>
     o.type===container.accepts&&o.support===(store?g.to:root.id));
   if(!item)return null;
-  const target=store?root:find(g.to);
   const held=item.holder==='npc';
+  const target=store?root:find(g.to);
+  if(drink&&held&&memory.drank&&(!source||item.servings)&&!can(target,'support')){
+    const spare=freeStand(view,g.to);
+    if(spare)return [step('put_down',item.id,spare.id)];
+  }
+  if(drink&&!held&&memory.drank&&item.support&&find(item.support))return [];
+  if(drink&&held&&!item.servings&&!source&&memory.looked&&!memory.drank){
+    const spare=freeStand(view,g.to);
+    return spare?[step('put_down',item.id,spare.id)]:null;
+  }
   // While turning to search, the old table may leave the field of view.
   // Reacquire it after returning from the dispenser, before planning placement.
   if(drink&&held&&!item.servings&&source&&!target&&item.capacity>0)
@@ -64,18 +98,18 @@ export function compose(view,g,memory){
   return path;
 }
 
-const names={pick_up:'拿起',put_down:'放下',open:'打开盒盖',close:'合上盒盖',
+const names={release:'用磁吸棒松开搭扣',pick_up:'拿起',put_down:'放下',open:'打开盒盖',close:'合上盒盖',
   refill:'对准出水口接水',sip:'喝水',look:'寻找水源'};
 
 export async function pursue(a,g,{pair,signal,log,refresh}){
-  const l=a.life,memory={drank:false,looked:false};
+  const l=a.life,memory={drank:false,looked:false,tried:new Set()};
   l.steps=[];
-  for(let i=0;i<9&&!signal.aborted;i++){
+  for(let i=0;i<16&&!signal.aborted;i++){
     refresh();
     if(a.mind.boundary)return false;
     const path=compose(a.objects,g,memory);
     if(!path){
-      log(null,a.name+' · 暂时没看清可用的物品或放置点，暂停。');
+      log(null,a.name+(memory.tried.size?' · 没看到其他合适的替代品，先暂停。':' · 暂时没看清可用的物品或放置点，暂停。'));
       return false;
     }
     if(!path.length){
@@ -85,14 +119,31 @@ export async function pursue(a,g,{pair,signal,log,refresh}){
     }
     const job=path[0],item=a.objects.find(o=>o.id===job.item);
     if(!item||!a.objects.some(o=>o.id===job.table))return false;
-    if(job.verb==='pick_up'&&g.kind!=='drink')memory.payload=job.item;
+    if(job.verb==='pick_up'&&g.kind!=='drink'){
+      if(item.toolFor){memory.tool=job.item;memory.home=job.table}
+      else memory.payload=job.item;
+    }
     if(job.verb==='look')memory.looked=true;
     if(job.verb==='sip')job.sip=gap=>{sip(a,gap);memory.drank=true};
-    l.goal=names[job.verb];
-    log(null,a.name+' · '+l.goal+(['pick_up','put_down'].includes(job.verb)?item.name:''));
+    const target=a.objects.find(o=>o.id===job.table);
+    const swap=memory.tried.size>0&&(job.verb==='refill'||job.verb==='pick_up'&&item.toolFor);
+    const detail=job.verb==='refill'?target.name+'接水':
+      names[job.verb]+(['pick_up','put_down'].includes(job.verb)?item.name:'');
+    l.goal=swap?'换用'+(job.verb==='refill'?detail:item.name):detail;
+    log(null,a.name+' · '+l.goal);
     const r=await pair.handle(a,job,signal);
-    l.steps.push({verb:job.verb,ok:r.ok,contact:r.contact,filled:r.filled,offset:r.offset,gap:r.gap});
-    if(!r.ok||signal.aborted)return false;
+    l.steps.push({verb:job.verb,item:job.item,target:job.table,blocked:r.blocked,ok:r.ok,contact:r.contact,filled:r.filled,offset:r.offset,gap:r.gap});
+    if(signal.aborted)return false;
+    if(!r.ok){
+      // Only confirmed negative feedback justifies trying another object.
+      // Cancellation, player intrusion and unstable grasps still stop immediately.
+      if(!r.blocked||!r.contact||!r.recoverable)return false;
+      memory.tried.add(job.verb==='release'?job.item:job.table);
+      continue;
+    }
+    if(job.verb==='put_down'&&g.kind==='drink'&&!memory.drank){
+      log(null,a.name+' · 没找到能用的水源，先放回空杯。');return false;
+    }
     if(job.verb==='close'){
       l.inspected=g.item;
       return true;

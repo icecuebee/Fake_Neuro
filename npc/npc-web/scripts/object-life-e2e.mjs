@@ -55,9 +55,9 @@ try{
     await page.waitForFunction(()=>__lounge().mode==='llm');
     await page.click('#close-media');
   };
-  if(process.argv.includes('--chain')){
+  if(process.argv.includes('--tools')||process.argv.includes('--chain')){
     const {checkChain}=await import('./chain-e2e.mjs');
-    await checkChain({page,ready,snapshot,calls,live});
+    await checkChain({page,ready,snapshot,calls,live,tools:process.argv.includes('--tools')});
   }else{
   await ready();
   await page.click('#life');
