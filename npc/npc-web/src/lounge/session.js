@@ -21,6 +21,7 @@ import {createConversation} from './conversation.js';
 import {reactToPlayer} from './reactions.js';
 import {connectPlayer} from '../link/panel.js';
 import {mediaControls} from './media.js';
+import {objectGoal,sameGoal,useObject} from './objectLife.js';
 import {needs,digest,feed,saveNeeds,shareMeal,willingGuest,priority,chooseCook} from './life.js';
 import {considerInvitation,invitationReply,tasting,context,perceived,remember} from './social.js';
 import persona from '../../prompts/persona.json';
@@ -53,7 +54,7 @@ export async function createSession(stage,world,log){
     vrm.scene.position.set(p.x,0,p.z);
     vrm.scene.updateMatrixWorld(true);
     const style=initialProfile(p),character={...persona,id:p.id,name:p.name};
-    const actor={...p,life:needs(p.id),persona:character,...createResident({id:p.id,vrm,scene,occluder,style,
+    const actor={...p,life:needs(p.id,world.decor==='workshop'),persona:character,...createResident({id:p.id,vrm,scene,occluder,style,
       occupied:()=>busy&&!imitating||media.playing||pair.active||document.hidden,
       persona:character}),
       lips:createLipsync({seed:7}),objects:[],speaking:false,observed:null};
@@ -260,39 +261,72 @@ export async function createSession(stage,world,log){
   // Runs only from an idle, visible room. Claim the same turn as manual commands
   // before awaiting a model so two residents cannot reserve the same stove.
   let planning=null,nextLife=0;
+  function lifeLabel(a){
+    const l=a.life;
+    if(!lifeEnabled)return '已暂停';
+    if(l.restSeat&&a.move?.seated)return '坐着恢复精力';
+    if(l.objectDelay>0&&l.lastUse&&l.goal)return l.goal;
+    const meal=priority(a,pair.carrying(a)),goal=objectGoal(a);
+    if(goal&&(!kitchen||goal.score>meal.score))return {drink:'想喝水',tidy:'想整理桌面',rest:'想坐下'}[goal.kind];
+    if(kitchen&&meal.score>0)return meal.goal;
+    if(a.mind.boundary||a.mind.rest>0)return '先安静一会儿';
+    if(pair.carrying(a))return '手里拿着物品';
+    if(a.move?.seated)return '坐着休息';
+    if(a.mind.energy<.32)return '就地休息';
+    if(l.thirst>=65)return '还没找到水';
+    return kitchen?meal.goal:'自由活动';
+  }
   function setLife(on){
-    lifeEnabled=!!kitchen&&on;
+    lifeEnabled=(!!kitchen||world.decor==='workshop')&&on;
     nextLife=now()+4;
-    for(const a of roster)a.living=lifeEnabled;
+    for(const a of roster){
+      a.living=lifeEnabled;
+      if(!lifeEnabled)a.life.restSeat=null;
+    }
     if(!lifeEnabled&&(planning||kitchen?.autonomous))interrupt();
   }
-  function adjustHunger(id,value){
+  function adjustNeed(id,key,value){
     const a=actors.find(b=>b.id===id);
     if(!a||!Number.isFinite(value)||kitchen?.actor||planning)return;
-    a.life.hunger=Math.max(0,Math.min(100,value));
-    a.life.cooldown=0;a.life.goal='';
+    const n=Math.max(0,Math.min(100,value));
+    if(key==='fatigue')a.mind.energy=1-n/100;
+    else if(key==='thirst')a.life.thirst=n;
+    else if(key==='hunger'){a.life.hunger=n;a.life.cooldown=0}
+    else return;
+    a.life.objectDelay=0;a.life.goal='';
     saveNeeds(a);nextLife=now()+3;
   }
   function updateLife(dt,t){
     if(!lifeEnabled||document.hidden||document.querySelector('dialog[open]'))return;
     for(const a of actors)digest(a,dt);
-    if(t<nextLife||busy||kitchen.actor||pair.active||!available()||document.getElementById('line').value.trim())return;
+    if(t<nextLife||busy||kitchen?.actor||pair.active||!available()||document.getElementById('line').value.trim())return;
     nextLife=t+1;
-    const a=chooseCook(actors,p=>pair.carrying(p));
-    if(a)void planMeal(a);
+    const rested=actors.find(a=>a.life.restSeat&&a.move.seated&&a.mind.energy>=.82&&!a.mind.boundary);
+    if(rested){
+      rested.life.restSeat=null;
+      void rested.move.run('stand');
+      return;
+    }
+    const cook=kitchen&&chooseCook(actors,p=>pair.carrying(p));
+    let best=cook?priority(cook,false).score:0,chosen=cook,goal=null;
+    for(const resident of actors){
+      const candidate=objectGoal(resident);
+      if(candidate&&candidate.score>best){best=candidate.score;chosen=resident;goal=candidate}
+    }
+    if(chosen)void planLife(chosen,goal);
   }
-  async function planMeal(a){
+  async function planLife(a,goal){
     planning=a;busy=true;turns.open();a.task=true;
     const signal=turns.signal;
-    a.life.goal='考虑做饭';a.status='考虑做饭';
+    let acted=false,decision='act';
+    a.life.goal=a.status=goal?'考虑'+({drink:'喝水',rest:'休息',tidy:'整理'})[goal.kind]:'考虑做饭';
     try{
       const plan=fallbackPlan(1);
-      let decision='act';
-      plan.utterance.text='有点饿了，我去炒个菜。';
+      plan.utterance.text=goal?'我想'+goal.reason+'。':'有点饿了，我去炒个菜。';
       if(media.mode==='llm'){
         const result=await media.think(a,'',{signal,stream:false,sceneContext:context(a),requestBudgetMs:15000,
-          peerTurn:'这是你自己的生活决定，玩家没有发言。根据饥饿、精力和心情决定是否现在为自己做饭。必须填 utterance.execution 对象，decision 选 act 或 decline，order 为 before。',
-          bodyContext:'厨房空闲，可以炒一盘菜。愿意现在去做饭就用 act，否则 decline。只说简短打算，别宣称已经做好或替同伴决定。系统负责做菜和上菜，utterance.body 给 []。'});
+          peerTurn:goal?'这是你自己的生活决定，玩家没有发言。可考虑的打算是「'+goal.reason+'」。根据自己的感受、性格与所见，决定现在做或暂缓。必须给 utterance.execution 对象，decision 选 act 或 decline，order 为 before。':'这是你自己的生活决定，玩家没有发言。根据饥饿、精力和心情决定是否现在为自己做饭。必须填 utterance.execution 对象，decision 选 act 或 decline，order 为 before。',
+          bodyContext:goal?'用一句自然的第一人称短句表达打算或拒绝。只能决定这件事，不能假装已完成、改做别的事或替别人决定。骨骼由场景执行，utterance.body 给 []。':'厨房空闲，可以炒一盘菜。愿意现在去做饭就用 act，否则 decline。只说简短打算，别宣称已经做好或替同伴决定。系统负责做菜和上菜，utterance.body 给 []。'});
         if(signal.aborted)return;
         const reply=invitationReply(result);
         decision=reply.decision;plan.utterance.text=reply.text;
@@ -301,17 +335,29 @@ export async function createSession(stage,world,log){
       while(a.phone&&a.phone.mode!=='pocket'&&!signal.aborted)await pause(35);
       if(signal.aborted)return;
       if(decision!=='act'){await perform({a,plan},signal);return}
-      a.life.goal='去厨房做饭';
-      await respondWithMotion({a,plan,move:'cook',autonomous:true,
+      if(goal){
+        sync();perceive(now());
+        if(!sameGoal(goal,objectGoal(a)))return;
+      }
+      a.life.goal=goal?goal.reason:'去厨房做饭';
+      acted=await respondWithMotion({a,plan,move:goal?null:'cook',autonomous:true,goal,
         interaction:{source:'local',validation:{ok:true},execution:{decision,order:'before'}}},signal);
-      if(kitchen.actor===a){
+      if(goal){
+        if(acted&&goal.kind==='tidy')a.mind.energy=Math.max(0,a.mind.energy-.07);
+      }else if(kitchen.actor===a){
         a.mind.energy=Math.max(0,a.mind.energy-.08);
         a.life.goal='做饭中';
       }
-    }catch{if(!signal.aborted)log(null,a.name+' 暂时没能开始做饭。')}
+    }catch(err){if(!signal.aborted){console.error(err);log(null,a.name+' 暂时没能完成计划。')}}
     finally{
-      if(kitchen.actor!==a){a.life.goal='稍后再安排';a.life.cooldown=75;a.status=''}
-      a.task=false;planning=null;busy=false;nextLife=now()+12;
+      if(goal){
+        a.life.lastUse={kind:goal.kind,decision,item:goal.item,to:goal.to,acted:!!acted,cancelled:signal.aborted};
+        a.life.objectDelay=acted?18:75;
+        a.life.goal=acted?({drink:'喝过水了',tidy:'整理好了',rest:'坐下休息'})[goal.kind]:
+          signal.aborted?'已中断':decision==='act'?'暂未完成':'暂缓行动';
+        a.status='';
+      }else if(kitchen.actor!==a){a.life.goal='稍后再安排';a.life.cooldown=75;a.status=''}
+      a.task=false;planning=null;busy=false;nextLife=now()+(goal?4:12);
     }
   }
   function update(dt){
@@ -326,7 +372,16 @@ export async function createSession(stage,world,log){
     stage.showHands(pair.active||actors.some(a=>Math.abs(a.vrm.scene.position.x)<.65));
     for(const a of actors){
       a.relax.restore();
-      if(!busy)recover(a.mind,dt);
+      if(!busy){
+        const energy=a.mind.energy;
+        recover(a.mind,dt);
+        if(lifeEnabled){
+          const resting=energy<.32&&!a.objects.some(o=>o.possible.includes('sit'));
+          const gain=a.move?.seated ? .032 : resting ? .005 : -.0017;
+          a.mind.energy=Math.min(1,Math.max(0,energy+gain*dt));
+        }
+      }
+      if(!a.move?.seated)a.life.restSeat=null;
       if(!pair.active)a.move?.update(dt);
       a.search?.(dt);
       a.contact.update(dt);
@@ -347,7 +402,7 @@ export async function createSession(stage,world,log){
       const smile=kitchen?.actor===a&&kitchen.guest&&age>=0&&age<4.5?
         .72*T.MathUtils.smoothstep(age,0,.5)*T.MathUtils.smoothstep(4.5-age,0,.9):0;
       a.rig.apply({dt,gestureBones:phone?{...play.gestureBones,...phone}:play.gestureBones,idleBones:drift.bones,restHands:drift.restHands,
-        expressions:smile?{...face,happy:Math.max(face?.happy??0,smile)}:face,blink:drift.blink,mouth:a.lips.active?a.lips.sample():kitchen?.guest===a?kitchen.mouth:play.mouth,gaze:reading?'player':play.gaze,
+        expressions:smile?{...face,happy:Math.max(face?.happy??0,smile)}:face,blink:drift.blink,mouth:pair.sipping(a)?{shape:'oh',open:.26}:a.lips.active?a.lips.sample():kitchen?.guest===a?kitchen.mouth:play.mouth,gaze:reading?'player':play.gaze,
         gazeTarget:reading??(a.search?null:target),headWant:cooking?.86:target&&!a.search&&!a.phone?.lift&&!a.move?.phase?a.attention.update(peer?.seen||peer?.heard?peer:a.entry,dt):0,saccade:reading?null:drift.saccade,camera:reading?null:stage.camera});
       const engaged=working||a.directorIK.active||a.speaking||a.player.playing||a.rig.stance.state.stepping||a.rig.stance.state.drop>.01;
       a.relax.apply(dt,engaged,actors.find(b=>b!==a)?.relax.reserved);
@@ -507,6 +562,12 @@ export async function createSession(stage,world,log){
   }
   async function playerTurn({text:raw,actions=[],cupAction,vision},target){
     const input=raw?.trim()??'';
+    // A new player turn supersedes a spontaneous plan. Wait for the exact
+    // turn to unwind before opening the next one, including its grip cleanup.
+    if(planning&&input){
+      interrupt();
+      while(planning)await pause(24);
+    }
     if(meeting){
       stop();
       while(meeting)await pause(24);
@@ -638,13 +699,14 @@ export async function createSession(stage,world,log){
     return new Map(actors.map(a=>[a.id,a.observer.vision({pipeline:a.pipeline,frame:a.frame,
       avatar:playerAvatar,now:t,...scope})]).filter(([,v])=>v));
   }
-  async function respondWithMotion({a,plan,interaction:r,move,contact,self,job,text:request,autonomous=false},signal){
+  async function respondWithMotion({a,plan,interaction:r,move,contact,self,job,goal,text:request,autonomous=false},signal){
     const current=()=>!signal.aborted&&actors.includes(a);
     const say=(text,onSound)=>perform({a,plan:{...plan,body:[],timeline:[],utterance:{...plan.utterance,text}}},signal,onSound);
     const outcome=await runInteraction({actor:a.id,target:me.id,signal,current,
       execution:r.execution,body:r.body,text:plan.utterance.text,source:r.source,
       valid:r.validation?.ok&&!r.failure,say,controller:{
         async execute(data,reply){
+          if(goal)return useObject(a,goal,{pair,signal,log,moveFor,refresh(){sync();perceive(now())}});
           if(job){
             sync();perceive(now());
             const verified=resolveObject(a.objects,objectCommand(request));
@@ -677,6 +739,7 @@ export async function createSession(stage,world,log){
         }
       }});
     if(current())a.contact.record({acted:outcome.acted,second:outcome.second,waiting:outcome.wait});
+    return outcome.acted;
   }
   async function perform({a,plan,report},signal,onSound){
     const heard=new Set();
@@ -719,7 +782,7 @@ export async function createSession(stage,world,log){
     finally{meeting=false;busy=false;}
   }
   function stop(){
-    if(meeting)interrupt();
+    if(meeting||planning&&document.hidden)interrupt();
   }
   function interrupt(){
     nav?.cancel();
@@ -799,9 +862,10 @@ export async function createSession(stage,world,log){
   function snapshot(){
     return {busy,lifeEnabled,planning:planning?.id,cooking:kitchen?.snapshot(),navigation:nav?.snapshot(),pair:pair.snapshot(),live:live(),mode:media.mode,voice:media.playing,social:!!meeting,models:actors.length+1,holder:world.get('cup').holder,screen:world.items.get('screen')?.enabled??false,
       light:world.get('light').enabled,actors:actors.map(a=>({
-        life:{hunger:Math.round(a.life.hunger),bites:a.life.bites,goal:
+        life:{hunger:Math.round(a.life.hunger),bites:a.life.bites,thirst:Math.round(a.life.thirst),
+          sips:a.life.sips,lipGap:a.life.lipGap,lastUse:a.life.lastUse,goal:
           kitchen?.guest===a?'正在用餐':kitchen?.autonomous&&kitchen.actor===a||planning===a?a.life.goal:
-          lifeEnabled?priority(a,pair.carrying(a)).goal:'已暂停'},
+          lifeLabel(a)},
         id:a.id,name:a.name,style:a.style,pose:a.relax.pose,mealReaction:a.mealReaction,blending:a.relax.handoff.active,seat:a.seat,phone:a.phone?.mode,searching:!!a.search,contact:a.contact.phase,selfMotion:a.directorIK.active,mood:feeling(a.mind),energy:Math.round(a.mind.energy*100),
         reason:a.mind.reason,position:a.vrm.scene.position.toArray(),yaw:a.rig.stance.state.yaw,
         player:a.entry?.visibility,seen:!!a.entry?.seen,sees:a.sees,
@@ -825,7 +889,7 @@ export async function createSession(stage,world,log){
   if(joint)connectPlayer({demo:false,onPending:stop,tracking:live,sample:()=>{const m=visions();return m.size?m:null;},
     ready:()=>available()&&!document.getElementById('line').value.trim()&&!document.querySelector('dialog[open]'),
     responding:()=>busy||media.playing,mode:()=>media.mode,play:receive});
-  return {setLife,adjustHunger,profile:(id,style)=>setProfile(roster.find(a=>a.id===id),style),update,say,place,toggle,home,setRoster,snapshot,labels,available,converse,stop,interrupt,hasPeer:()=>actors.length>1,social:()=>!!meeting,wave(){
+  return {setLife,adjustNeed,adjustHunger:(id,n)=>adjustNeed(id,'hunger',n),profile:(id,style)=>setProfile(roster.find(a=>a.id===id),style),update,say,place,toggle,home,setRoster,snapshot,labels,available,converse,stop,interrupt,hasPeer:()=>actors.length>1,social:()=>!!meeting,wave(){
     if(meeting)stop();
     if(live())return log(null,'正在跟踪真人，请直接向摄像头挥手。');
     if(world.get('cup').holder===me.id)return log(null,'请先把杯子放回桌上。');

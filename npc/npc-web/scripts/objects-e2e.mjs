@@ -69,7 +69,13 @@ try{
     assert(Math.abs(seated.position[0]-(small?-2.36:2.07))<.16);
     assert(!(await click('站起来')).actors.some(a=>a.seated));
     await page.click('#screen');
-    await page.waitForFunction(()=>window.__lounge().actors.some(a=>a.objects.filter(o=>o.type==='table').length===2));
+    // A third storage table is visible from the right even with the screen up.
+    // Test the cross-screen sight line from the actor who did not turn to sit.
+    await page.waitForFunction(id=>{
+      const a=window.__lounge().actors.find(a=>a.id!==id);
+      return ['left','right'].every(k=>a.objects.some(o=>o.id===k&&o.type==='table'));
+    },id);
+    console.log('visible after screen opens',(await snap()).actors.find(a=>a.id!==id).objects.map(o=>o.id));
     assert.deepEqual(errors,[]);
   }
 }finally{await browser?.close();await server.close();}

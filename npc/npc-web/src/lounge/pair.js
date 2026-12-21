@@ -1,3 +1,4 @@
+import {mouthFrame} from './tableware.js';
 import {supportPoint} from './world.js';
 import {findPath} from './player-route.js';
 import {Vector3,MathUtils} from 'three';
@@ -92,8 +93,10 @@ export function createPair({actors,world,nodes,body,log}){
       log(null,'无法接触这个物品或桌面，先停下。');return Promise.resolve({ok:false});
     }
     const steps=['走向桌边',pick?'拿起':'放下','起身','离开桌边'].map(phase=>({phase,timeout:10}));
+    if(pick&&job.sip&&object.use==='drink'&&object.servings>0)
+      steps.push({phase:'喝水',timeout:5},{phase:'放低杯子',timeout:2});
     return new Promise(resolve=>{
-      task={a,kind,object,surface,origin:object.holder,back:pos(a).clone(),steps,resolve,signal,
+      task={a,kind,object,surface,sip:job.sip,origin:object.holder,back:pos(a).clone(),steps,resolve,signal,
         record:{kind,initiator:a.id,object:object.id,surface:surface.id,hands:object.prop.hands,contact:false},
         cancel:()=>finish(false,'动作已停止，保留当前物品归属。')};
       signal.addEventListener('abort',task.cancel,{once:true});
@@ -159,7 +162,35 @@ export function createPair({actors,world,nodes,body,log}){
       driveGrips(x.rig,contacts,point,grip);
       return measureGrips(x.rig,contacts,point);
     };
-    if(phase==='走向桌边'){
+    if(phase==='喝水'||phase==='放低杯子'){
+      const lifting=phase==='喝水',t=MathUtils.smoothstep(j.time,0,1.05);
+      const raise=lifting?t:1-t;
+      const {mouth,forward}=mouthFrame(a);
+      const {prop}=object,yaw=a.rig.stance.state.yaw;
+      const hands=rotate(grips(prop,'npc'),yaw);
+      // Roll the wrist towards the face. Read the near rim from the rendered
+      // mesh on the following frames, not from the requested IK position.
+      const normal=hands[0].normal;
+      hands[0].along.applyAxisAngle(normal,-.38*raise);
+      const rim=local(0,prop.height/2,-prop.width/2,yaw).applyAxisAngle(normal,-.255);
+      const target=local(-.135,a.rig.arms.right.shoulder.y-.14,.26,yaw).add(pos(a));
+      target.lerp(mouth.clone().sub(rim).addScaledVector(forward,.006),raise);
+      const m=drive(a,hands,target,1);
+      if(!lifting){if(t===1)next();return}
+      const node=nodes.get(object.id);
+      const actual=node.localToWorld(new Vector3(0,prop.height/2,-prop.width/2));
+      const tilt=-up.clone().applyQuaternion(node.quaternion).dot(forward);
+      record.lipGap=actual.distanceTo(mouth);
+      if(hold(t===1&&stableGrip(a.rig,m,.022,hands)&&record.lipGap<.035&&tilt>.10,.32)){
+        if(!(object.servings>0))return finish(false,'杯子空了。');
+        object.servings--;
+        record.drank=true;
+        j.sip(record.lipGap);
+        next();
+      }else if(j.time>3.6){
+        log(null,'杯沿没有靠稳，先放低杯子。');next();
+      }
+    }else if(phase==='走向桌边'){
       // Approach the coffee table across its short dimension.
       const sideOn=surface.size[1]>surface.size[0];
       const offset=object?.prop.hands===2?0:.10;
@@ -223,5 +254,6 @@ export function createPair({actors,world,nodes,body,log}){
       }
     }
   }
-  return {tick,run,handle,carrying,get active(){return !!task;},snapshot:()=>task?.record??last};
+  return {tick,run,handle,carrying,
+    sipping:a=>task?.a===a&&task.phase==='喝水'&&task.time>.88,get active(){return !!task;},snapshot:()=>task?.record??last};
 }

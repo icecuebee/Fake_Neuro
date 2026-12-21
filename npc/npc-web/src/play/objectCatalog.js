@@ -6,10 +6,10 @@ export const PROPS = {
 };
 
 export const catalog={
-  cup:{purpose:'盛放饮品，单手握住杯身或杯把',actions:['move'],skills:['pick_up','put_down','give']},
-  box:{purpose:'收纳和搬运物品，根据宽度选择抓握方式',actions:['move'],skills:['pick_up','put_down']},
+  cup:{use:'drink',servings:3,purpose:'盛放饮品，单手握住杯身或杯把',actions:['move'],skills:['pick_up','put_down','give']},
+  box:{use:'tidy',purpose:'收纳和搬运物品，根据宽度选择抓握方式',actions:['move'],skills:['pick_up','put_down']},
   table:{purpose:'支撑物品，一次使用一个放置点',actions:['support'],skills:['support']},
-  chair:{purpose:'供一人坐下休息',actions:['sit'],skills:['sit']}
+  chair:{use:'rest',purpose:'供一人坐下休息',actions:['sit'],skills:['sit']}
 };
 export const labels={pick_up:'拿起',put_down:'放下',give:'递交',support:'放置物品',sit:'坐下'};
 
@@ -20,5 +20,5 @@ export function bindProfile(o){
   if(!Array.isArray(actions)||actions.some(k=>!profile.actions.includes(k)))throw Error('不支持的物品操作 '+o.id);
   if(o.type==='table'&&(!o.size?.every(n=>Number.isFinite(n)&&n>0)||o.size.length!==2||!Number.isFinite(o.height)||o.height<=0))
     throw Error('缺少有效桌面尺寸 '+o.id);
-  return {...o,actions:[...actions],purpose:o.purpose??profile.purpose,skills:actions.length?[...profile.skills]:[]};
+  return {...o,use:profile.use,servings:o.servings??profile.servings,actions:[...actions],purpose:o.purpose??profile.purpose,skills:actions.length?[...profile.skills]:[]};
 }

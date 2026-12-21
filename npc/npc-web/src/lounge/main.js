@@ -53,15 +53,20 @@ async function start(){
     card.style.setProperty('--ink',actor.color);
     card.innerHTML='<div><span></span><em></em><b></b></div><p></p><p></p>';
     card.querySelector('span').textContent=actor.name;
-    if(warm){
-      const control=document.createElement('label');
-      control.className='need';
-      control.innerHTML='<output></output><input type="range" min="0" max="100"><strong></strong>';
-      const slider=control.querySelector('input');
-      slider.id='hunger-'+actor.id;
-      slider.setAttribute('aria-label',actor.name+'的饥饿程度');
-      slider.oninput=()=>run.adjustHunger(actor.id,slider.valueAsNumber);
-      card.append(control);
+    if(warm||lab){
+      const controls=warm?{hunger:'饥饿',thirst:'口渴',fatigue:'疲劳'}:{thirst:'口渴',fatigue:'疲劳'};
+      for(const [key,name] of Object.entries(controls)){
+        const control=document.createElement('label');
+        control.className='need';
+        control.innerHTML='<output></output><input type="range" min="0" max="100">';
+        const slider=control.querySelector('input');
+        slider.id=key+'-'+actor.id;
+        slider.dataset.key=key;slider.dataset.label=name;
+        slider.setAttribute('aria-label',actor.name+'的'+name+'程度');
+        slider.oninput=()=>run.adjustNeed(actor.id,key,slider.valueAsNumber);
+        card.append(control);
+      }
+      card.querySelector('.need').append(document.createElement('strong'));
     }
     const trait=document.createElement('select');
     trait.className='trait';trait.disabled=true;
@@ -94,7 +99,8 @@ async function start(){
   const run=await createSession(stage,world,log);
   for(const picker of all('.trait'))picker.disabled=false;
   const pauseSocial=bindSocial(run,log);
-  if(warm){
+  if(warm||lab){
+    $('#life-hint').textContent=(lab?'调高口渴或疲劳试试。青绿色桌垫是收纳区。':'还会根据饥饿、口渴和疲劳决定做饭、喝水或休息。')+'API 模式开启自主生活会产生费用。';
     $('#life').hidden=$('#life-hint').hidden=false;
     $('#life').onclick=()=>{run.setLife(!run.snapshot().lifeEnabled);show(run.snapshot())};
   }
@@ -102,7 +108,7 @@ async function start(){
   function showObjects(state){
     const a=state.actors.find(x=>x.id===$('#observer').value);
     if(!a)return;
-    const key=JSON.stringify([a.id,a.seated,a.held,state.busy,a.objects.map(o=>[o.id,o.possible,o.holder,o.occupied])]);
+    const key=JSON.stringify([a.id,a.seated,a.held,state.busy,a.objects.map(o=>[o.id,o.possible,o.holder,o.occupied,o.servings])]);
     if(shelfKey===key)return;
     shelfKey=key;
     const shelf=$('#shelf');
@@ -119,11 +125,12 @@ async function start(){
     for(const o of a.objects){
       const row=document.createElement('div'),info=document.createElement('span');
       info.textContent=o.name+(o.holder==='npc'?' · 手中':o.occupied?' · 已占用':o.hands===2?' · 双手':o.hands?' · 单手':'');
+      if(o.use==='drink')info.textContent+=o.servings?' · 余'+o.servings+'口':' · 空杯';
       info.title=o.purpose;
       row.append(info);
       if(!a.seated){
         if(o.possible.includes('pick_up'))action(row,'拿起','拿起'+o.name);
-        if(o.possible.includes('support')&&held)action(row,'放到这里','把'+held.name+'放回'+o.name+'上');
+        if(o.possible.includes('support')&&held)action(row,o.receives?'放到'+o.name:'放到这里','把'+held.name+'放回'+o.name+'上');
         if(o.possible.includes('sit')&&o.id===a.seat)action(row,'坐下','坐下');
       }
       shelf.append(row);
@@ -190,7 +197,7 @@ async function start(){
   };
   $('form').onsubmit=e=>{
     e.preventDefault();
-    if(!run.snapshot().busy||run.social()){
+    if(!run.snapshot().busy||run.social()||run.snapshot().planning){
       say($('#line').value.trim());
       $('#line').value='';
       $('#line').blur();
@@ -209,11 +216,14 @@ async function start(){
   function show(state){
     for(const a of state.actors){
       const card=cards.get(a.id);
-      if(warm){
-        const slider=card.querySelector('.need input');
-        slider.disabled=!!state.cooking?.actor||!!state.planning;
-        if(!slider.matches(':active'))slider.value=a.life.hunger;
-        card.querySelector('.need output').textContent='饥饿 '+a.life.hunger+'%';
+      if(warm||lab){
+        for(const slider of card.querySelectorAll('.need input')){
+          const {key,label}=slider.dataset;
+          const n=key==='fatigue'?100-a.energy:a.life[key];
+          slider.disabled=!!state.cooking?.actor||!!state.planning;
+          if(!slider.matches(':active'))slider.value=n;
+          slider.previousElementSibling.textContent=label+' '+n+'%';
+        }
         card.querySelector('.need strong').textContent=a.life.goal;
       }
       card.querySelector('em').textContent=a.mood+' · 精力 '+a.energy+'%';
@@ -227,7 +237,7 @@ async function start(){
     }
     if(lab)showObjects(state);
     for(const btn of all('[data-place]'))btn.setAttribute('aria-pressed',btn.dataset.place===state.holder);
-    for(const btn of all('[data-say],#send,#wave'))btn.disabled=state.busy&&!state.social;
+    for(const btn of all('[data-say],#send'))btn.disabled=state.busy&&!state.social&&!state.planning;
     cast.disabled=changing||(state.busy&&!state.social);
     cast.title=cast.disabled?'当前回应结束后可调整人数':'留在本场景，选择在场的 NPC';
     $('#proposal').disabled=state.busy;
@@ -300,7 +310,7 @@ async function start(){
   }
   $('main').inert=false;
   $('#loading').hidden=true;
-  if(lab)log(null,'在右侧选择林曳或小屿，查看她能看到的物品。切换屏风试试。');
+  if(lab)log(null,'点右上方「自主生活关」开启。青绿色桌垫是收纳区，切换屏风可以改变视野。');
   else if(alternate)log(null,'这里换了座位。展开屏风，移动杯子，再向两人提问。');
   else if(warm)log(null,'试试“林曳，去厨房做点菜”“小屿，坐到三人沙发上”“林曳，去坐单人沙发”或“坐到吧台中间的椅子上”。');
   else log(null,'试试“杯子在哪？”或打开自主交流。你可以随时打字插话，说“停下”或“继续”。');

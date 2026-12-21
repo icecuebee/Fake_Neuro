@@ -1,6 +1,20 @@
 import * as T from 'three';
 const V=T.Vector3;
 const ease=x=>T.MathUtils.smoothstep(x,0,1);
+// Use the same eye-relative lip target for a spoon and a cup.
+export function mouthFrame(a,head=a.rig.getHeadWorld(new V())){
+  const hum=a.vrm.humanoid;
+  const rotation=hum.getNormalizedBoneNode('head').getWorldQuaternion(new T.Quaternion());
+  const forward=new V(0,0,-1).applyQuaternion(rotation);
+  const up=new V(0,1,0).applyQuaternion(rotation);
+  const right=new V(1,0,0).applyQuaternion(rotation);
+  // The head pivot is near the neck. Derive lip height from the actual eye line.
+  const eye=hum.getNormalizedBoneNode('rightEye')??hum.getNormalizedBoneNode('leftEye');
+  const height=eye?T.MathUtils.clamp(eye.getWorldPosition(new V()).sub(head).dot(up)-.058,-.012,.046):.014;
+  const mouth=head.clone().addScaledVector(up,height).addScaledVector(forward,.145);
+  return {forward,right,up,mouth};
+}
+
 // A serving is made of actual meshes. Reserve a spoonful until it reaches the mouth.
 export function portions(food,spoon){
   const pieces=food.children.map(mesh=>({mesh,home:mesh.position.clone(),size:mesh.scale.clone()}))
@@ -67,14 +81,7 @@ export function tableware(scene,food,onBite=()=>{},hold=()=>false){
     const side=standing?-1:1;
     const pocket=pos.clone().add(new V(.19*side,standing?.82:.66,-.04*side));
     const source=plate.position.clone().add(new V(0,.067,.105*side));
-    const rotation=hum.getNormalizedBoneNode('head').getWorldQuaternion(new T.Quaternion());
-    const forward=new V(0,0,-1).applyQuaternion(rotation);
-    const up=new V(0,1,0).applyQuaternion(rotation);
-    const right=new V(1,0,0).applyQuaternion(rotation);
-    // The head pivot is near the neck. Derive lip height from the actual eye line.
-    const eye=hum.getNormalizedBoneNode('rightEye')??hum.getNormalizedBoneNode('leftEye');
-    const height=eye?T.MathUtils.clamp(eye.getWorldPosition(new V()).sub(head).dot(up)-.058,-.012,.046):.014;
-    const mouth=head.clone().addScaledVector(up,height).addScaledVector(forward,.145);
+    const {forward,right,up,mouth}=mouthFrame(a,head);
     const t=Math.max(0,elapsed-1.35)%3.8;
     if(!serving.held&&(!serving.left||serving.bites>=until)){
       // Return the spoon to the pocket without reaching for another bite.

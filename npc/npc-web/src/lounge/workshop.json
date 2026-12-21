@@ -7,6 +7,7 @@
     "cup":{"name":"陶瓷杯","scale":1.15}
   },
   "extras":[
+    {"id":"storage","type":"table","name":"收纳桌","x":1.8,"z":0.3,"size":[0.57,0.48],"height":0.77,"receives":"box","purpose":"专门放置收纳盒的空位"},
     {"id":"parcel","type":"box","name":"收纳盒","holder":"right","x":0,"z":0}
   ],
   "compact":{

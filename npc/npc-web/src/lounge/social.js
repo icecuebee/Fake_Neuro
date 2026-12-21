@@ -9,7 +9,7 @@ export function context(a){
   const cup=!fact?'杯子位置未知':(a.sees?'亲眼看到':fact.source==='self'?'上次看见':'听'+fact.source+'说')+
     '杯子在'+fact.where.replace('你手里','玩家手里');
   return ['这是多人场景，你是'+a.name+'。只说自己的台词，简短自然，不能替别人发言。',
-    ...(a.living?['自己的身体感受：'+appetite(a)+'，饥饿程度 '+Math.round(a.life.hunger)+'/100（越高越饿），精力 '+Math.round(a.mind.energy*100)+'/100。只知道自己的感受。']:[]),
+    ...(a.living?['自己的身体感受：'+appetite(a)+'，饥饿程度 '+Math.round(a.life.hunger)+'/100（越高越饿），口渴程度 '+Math.round(a.life.thirst)+'/100（越高越渴），精力 '+Math.round(a.mind.energy*100)+'/100。只知道自己的感受。']:[]),
     '当前心态：'+feeling(a.mind)+'。'+a.mind.observation+'。你可以根据刚才亲历的事接话，避免捏造接触。',
     '当前姿态：'+(a.move?.seated?'坐着':a.move?.crouched?'蹲着':'站着')+'。'+cup+'。',
     ...(a.objects?.length?['亲眼确认或持有的物品及可考虑的操作（不能据此推断其他物品的状态）：'+descriptions(a.objects)]:[]),
@@ -28,7 +28,7 @@ export function invitationReply(result){
   if(result.source!=='llm'||result.failure||!result.validation?.ok||!text)return uncertain;
   // A full guest can explicitly agree to a taste. Never erase a direct refusal.
   const consentText=decision==='act'&&tasting(text)?text.replace(/吃饱了?|饱了|不饿/g,''):text;
-  const negative=/不(?:太想|想|敢|能|行|愿|吃|接|来|去|用了|方便|可以|饿)|吃饱|饱了|吃不下|接不住|不了|算了|下次|先忙|先不|拒绝|别递|等会|等一下|再说|暂时不|如果|除非|再考虑|考虑考虑|等你|没办法|不尝|尝不了/.test(decisionText(consentText));
+  const negative=/不(?:喝|整理|坐|动|拿|搬|太想|想|敢|能|行|愿|吃|接|来|去|用了|方便|可以|饿)|吃饱|饱了|吃不下|接不住|不了|算了|下次|先忙|先不|拒绝|别递|等会|等一下|再说|暂时不|如果|除非|再考虑|考虑考虑|等你|没办法|不尝|尝不了/.test(decisionText(consentText));
   if(decision==='ask'||(decision==='act'&&/[?？]/.test(text))){
     return {decision:'ask',text:/[?？]|吗|呢/.test(text)?text:'能先说具体一点吗？'};
   }

@@ -24,7 +24,8 @@ export function perceivedItems(visible,world){
     const possible=v.possible.filter(k=>o.skills.includes(k)&&
       !(held&&['pick_up','sit'].includes(k))&&(k!=='pick_up'||support)&&
       !(k==='support'&&used.has(v.id)));
-    return {...v,name:o.name,purpose:o.purpose,possible,support,hands:o.prop?.hands};
+    return {...v,name:o.name,purpose:o.purpose,possible,support,hands:o.prop?.hands,
+      use:o.use,receives:o.receives,servings:o.servings};
   });
 }
 export function descriptions(objects){
@@ -33,7 +34,7 @@ export function descriptions(objects){
     const where=v.holder==='npc'?'自己手里':support?support.name+'上':'';
     const grip=v.hands===2?'双手侧托':v.hands===1?'单手握取':'';
     const actions=v.occupied?'已占用':v.possible.map(k=>labels[k]).join('、')||'暂无可用操作';
-    return v.name+'（'+[v.purpose,where,grip,actions].filter(Boolean).join('，')+'）';
+    return v.name+'（'+[v.purpose,where,grip,v.use==='drink'?(v.servings?'有水':'已空'):'',actions].filter(Boolean).join('，')+'）';
   }).join('；');
 }
 export function requestObject(text){

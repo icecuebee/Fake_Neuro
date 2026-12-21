@@ -163,7 +163,7 @@ export async function buildStage(canvas,world){
       box(g,0xb8784c,w,.083,d,0,o.height-.0415,0,.035);
       for(const x of [-1,1])for(const z of [-1,1])
         cylinder(g,wood,.036,.025,o.height-.06,x*(w/2-.105),(o.height-.06)/2,z*(d/2-.105));
-      box(g,0xfae7ba,.31,.008,.29,0,o.height+.004,0,.003);
+      box(g,o.receives?0x65aba3:0xfae7ba,.31,.008,.29,0,o.height+.004,0,.003);
       return g;
     },
     partition:o=>{
@@ -215,6 +215,11 @@ export async function buildStage(canvas,world){
         if(item.opaque)node.traverse(o=>{if(o.isMesh)(item.enabled?occluder.add:occluder.remove)(o);});
       }
       if(!item.holder)continue;
+      const liquid=node.getObjectByName('liquid');
+      if(liquid){
+        liquid.visible=item.servings>0;
+        liquid.position.y=item.prop.height*(-.42+.24*Math.min(item.servings,3));
+      }
       const surface=world.items.get(item.holder);
       if(surface){
         node.position.copy(supportPoint(item,surface));

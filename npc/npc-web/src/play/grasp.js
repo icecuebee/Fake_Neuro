@@ -76,7 +76,7 @@ export function makeProp(prop) {
   if (prop.type==='cup') {
     const clay=0xfad18a;
     part(new THREE.CylinderGeometry(r,r*0.89,h,40,1,true),clay);
-    part(new THREE.CylinderGeometry(r*0.94,r*0.94,0.005,40),0x995436,0,h*0.30);
+    part(new THREE.CylinderGeometry(r*0.94,r*0.94,0.005,40),0x995436,0,h*0.30).name='liquid';
     part(new THREE.CylinderGeometry(r*0.9,r*0.9,0.005,40),clay,0,-h/2+0.002);
     part(new THREE.TorusGeometry(r,0.003,9,44),0xfff4dd,0,h/2).rotation.x=Math.PI/2;
     const sign=Math.sign(prop.handleX);
