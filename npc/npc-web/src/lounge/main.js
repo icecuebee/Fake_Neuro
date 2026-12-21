@@ -1,3 +1,5 @@
+import {profiles,initialProfile} from './temperament.js';
+import {sunset} from './sunset.js';
 import base from './lounge.json';
 import {bindSocial} from './social.js';
 import studio from './studio.json';
@@ -13,10 +15,17 @@ async function start(){
   const params=new URLSearchParams(location.search);
   const joint=import.meta.env.MODE==='npc-joint';
   const alternate=params.get('scene')==='studio';
-  const scene=alternate?variant(base,studio):base;
+  const warm=!alternate&&params.get('scene')!=='lounge';
+  const scene=alternate?variant(base,studio):warm?sunset(base):base;
+  if(warm){
+    document.querySelector('canvas').parentElement.querySelector('.hint')?.replaceChildren('选择落座对象后点沙发或吧椅 · 再点起身 · 点厨具走近');
+    $('#screen').hidden=true;
+    $('#screen').style.display='none';
+    for(const id of ['left','right'])document.querySelector('[data-place="'+id+'"]').textContent=id==='left'?'边桌':'茶几';
+  }
   $('#title').textContent='多人互动';
   document.title=scene.name+' · 多角色体验 · 统一版';
-  $('#preset').value=alternate?'studio':'lounge';
+  $('#preset').value=alternate?'studio':warm?'sunset':'lounge';
   $('#preset').onchange=e=>{location.search='?scene='+e.target.value;};
   const world=createWorld(scene);
   const badges=new Map();
@@ -31,7 +40,13 @@ async function start(){
     card.style.setProperty('--ink',actor.color);
     card.innerHTML='<div><span></span><em></em><b></b></div><p></p><p></p>';
     card.querySelector('span').textContent=actor.name;
-    card.querySelector('em').textContent=actor.style;
+    const trait=document.createElement('select');
+    trait.className='trait';trait.disabled=true;
+    trait.setAttribute('aria-label',actor.name+'的性格');
+    for(const style of Object.keys(profiles))trait.add(new Option(style,style));
+    trait.value=initialProfile(actor);
+    trait.onchange=()=>run.profile(actor.id,trait.value);
+    card.querySelector('em').before(trait);
     const badge=document.createElement('div');
     badge.className='badge';
     badge.textContent=actor.name;
@@ -54,11 +69,19 @@ async function start(){
   }
   const stage=await buildStage($('canvas'),world);
   const run=await createSession(stage,world,log);
+  for(const picker of all('.trait'))picker.disabled=false;
   const pauseSocial=bindSocial(run,log);
   function updateCast(){
     const state=run.snapshot();
     const solo=state.actors.length===1;
     const ids=state.actors.map(a=>a.id);
+    if(warm){
+      $('#seat-picker').hidden=false;
+      const picker=$('#seat-actor'),selected=picker.value;
+      picker.replaceChildren(new Option('玩家','player_1'),...state.actors.map(a=>new Option(a.name,a.id)));
+      if(ids.includes(selected))picker.value=selected;
+      picker.onchange=()=>picker.blur();
+    }
     cast.value=solo?ids[0]:'all';
     for(const [id,card] of cards){
       card.hidden=!ids.includes(id);
@@ -120,8 +143,7 @@ async function start(){
   function show(state){
     for(const a of state.actors){
       const card=cards.get(a.id);
-      const trait=world.actors.get(a.id).style;
-      card.querySelector('em').textContent=trait+' · '+a.mood+' · 精力 '+a.energy+'%';
+      card.querySelector('em').textContent=a.mood+' · 精力 '+a.energy+'%';
       card.title='精力 '+a.energy+'% · '+a.reason;
       card.querySelector('b').textContent=a.status||(a.speaking?'说话中':a.seated?'坐着':a.crouched?'蹲着':state.holder===a.id?'持杯':'站立');
       const [sight,cup]=card.querySelectorAll('p');
@@ -135,12 +157,12 @@ async function start(){
     cast.disabled=changing||(state.busy&&!state.social);
     cast.title=cast.disabled?'当前回应结束后可调整人数':'留在本场景，选择在场的 NPC';
     $('#proposal').disabled=state.busy;
-    $('#interrupt').hidden=!state.busy||state.social;
+    $('#interrupt').hidden=(!state.busy&&!state.cooking?.actor)||state.social;
     $('#screen').textContent=state.screen?'收起屏风':'展开屏风';
     $('#light').textContent=state.light?'关闭落地灯':'打开落地灯';
     $('#state').textContent=(state.mode==='llm'?'API':'本地模拟')+(state.busy?' · 互动中':' · 共 '+(state.actors.length+1)+' 人');
     $('#signal').textContent=(state.live?'真人跟踪':joint?'等待动捕 · 可打字':'键盘模式')+(state.voice?' · 朗读中':'');
-    $('#chat').disabled=state.busy&&!state.social;
+    $('#chat').disabled=!!state.cooking?.actor||state.busy&&!state.social;
     $('#chat').textContent=state.social?'结束交谈':$('#proposal').value==='talk'?'让她们聊聊':'发出邀请';
     $('#wave').disabled=state.busy&&!state.social||state.live;
   }
@@ -203,6 +225,7 @@ async function start(){
   $('main').inert=false;
   $('#loading').hidden=true;
   if(alternate)log(null,'这里换了座位。展开屏风，移动杯子，再向两人提问。');
+  else if(warm)log(null,'试试“林曳，去厨房做点菜”“小屿，坐到三人沙发上”“林曳，去坐单人沙发”或“坐到吧台中间的椅子上”。');
   else log(null,'试试“杯子在哪？”或打开自主交流。你可以随时打字插话，说“停下”或“继续”。');
   frame(last);
 }

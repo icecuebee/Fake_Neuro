@@ -1,5 +1,5 @@
 import {taskSpace} from './interaction-plan.mjs';
-export function makeEmbrace(T,{rig,body,playerAvatar,director,blocked,occupied,note,canTarget = () => playerAvatar.visible}){
+export function makeEmbrace(T,{rig,body,playerAvatar,director,blocked,occupied,note,planRoute,canTarget = () => playerAvatar.visible}){
   const V=T.Vector3,root=rig.vrm.scene,stance=rig.stance;
   const ground=p=>new V(p.x,0,p.z);
   const smooth=x=>T.MathUtils.smoothstep(x,0,1);
@@ -81,6 +81,11 @@ export function makeEmbrace(T,{rig,body,playerAvatar,director,blocked,occupied,n
     }
     reverse=route.length===0&&delta.length()<step.gap-.02;
     route.push(goal);
+    if(planRoute){
+      const path=planRoute(ground(root.position),goal,origin,step);
+      if(!path?.length){note('中间有障碍，请换个位置。',true);return false}
+      route=path;reverse=reverse&&route.length===1;
+    }
     if(route.some((p,i)=>blocked(i?route[i-1]:root.position,p))||blocked(goal,origin)){note('中间有障碍，请换个位置。',true);return false}
     walked=true;change('approach');note('正在走近你');return true;
   }
@@ -94,13 +99,17 @@ export function makeEmbrace(T,{rig,body,playerAvatar,director,blocked,occupied,n
       const gap=ground(root.position).distanceTo(origin);
       if(route.length>1){
         const way=route[0],next=route[1];
-        if(ground(root.position).distanceTo(way)<.13 || stance.walkTo(way,Math.atan2(next.x-way.x,next.z-way.z),dt,(p,q)=>blocked(q,p)))route.shift();
+        if((ground(root.position).distanceTo(way)<.13 && !blocked(root.position,next)) || stance.walkTo(way,Math.atan2(next.x-way.x,next.z-way.z),dt,(p,q)=>blocked(q,p)))route.shift();
         return;
       }
       if(step.wrap)amount=Math.min(smooth((.95-gap)/.61),amount+dt*2.4);
       const stop=(next,prev)=>blocked(prev,next);
       const arrived=reverse?stance.update(null,dt,'both',stop,null,0,{point:goal,yaw,speed:.82}):stance.walkTo(goal,yaw,dt,stop);
-      if(arrived){
+      // Sub-centimetre rounding near the ±π boundary can keep the
+      // locomotion spring correcting a planted pose indefinitely.
+      const settled=ground(root.position).distanceTo(goal)<.012&&
+        Math.cos(stance.state.yaw-yaw)>.999&&!stance.state.stepping;
+      if(arrived||settled){
         amount=step.wrap?1:0;change('hold');note(step.wrap?'拥抱中 · 后退或按 Esc 松开':'互动中 · 后退或按 Esc 中断');
       }
     }else if(phase==='hold'){

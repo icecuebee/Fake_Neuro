@@ -256,7 +256,7 @@ export function createPlayerAvatar(vrm, opts = {}) {
       : faceYawTo(pos, p.target ?? { x: 0, z: 0 }, cfg.maxFaceDeg);
     lastYaw = yaw;
     const sit=rig.legs?.seat || 0;
-    root.position.set(pos.x, 0, pos.z+.36*sit*sit*sit*(sit*(sit*6-15)+10));
+    root.position.set(pos.x, 0, rig.legs?.worldSeat?pos.z:pos.z+.36*sit*sit*sit*(sit*(sit*6-15)+10));
     orient(yaw);
     footRing.position.set(pos.x, 0, pos.z);
 

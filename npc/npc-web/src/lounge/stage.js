@@ -1,3 +1,4 @@
+import {buildSunset} from './sunset-decor.js';
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
@@ -107,6 +108,7 @@ export async function buildStage(canvas,world){
   renderer.shadowMap.type=T.PCFSoftShadowMap;
   const camera=new T.PerspectiveCamera(35,1,.04,55);
   const scene=new T.Scene();
+  const warm=world.decor==='sunset';
   const night=world.decor==='studio';
   scene.background=new T.Color(night?0x28273d:0xf1e7d5);
   scene.add(new T.HemisphereLight(night?0xcfd6ff:0xfff9ef,0xffe1ca,night?1:1.5));
@@ -114,12 +116,25 @@ export async function buildStage(canvas,world){
   sun.position.set(-3.8,7,3);sun.castShadow=true;
   sun.shadow.mapSize.set(1536,1536);sun.shadow.normalBias=.013;
   Object.assign(sun.shadow.camera,{left:-4,right:4,top:4,bottom:-4,near:.1,far:18});
+  if(warm){
+    sun.position.set(5,7,3);sun.intensity=1.56;
+    scene.add(new T.HemisphereLight(0xfff7ee,0xffe8e3,.55));
+    Object.assign(sun.shadow.camera,{left:-6,right:6,top:6,bottom:-6});
+    sun.shadow.camera.updateProjectionMatrix();
+    scene.background.set(0xffe1c4);
+  }
   scene.add(sun);
   const controls=new OrbitControls(camera,canvas);
   controls.enableDamping=true;controls.enablePan=false;controls.maxPolarAngle=1.51;
   controls.minDistance=2;controls.maxDistance=13;
   const view=(overhead=false)=>{
     const d=Math.max(7.15,8.95/camera.aspect);
+    if(warm){
+      const dist=Math.max(8.85,12.2/camera.aspect);
+      controls.maxDistance=Math.max(15,dist+5);
+      camera.position.set(...(overhead?[0,Math.max(12.4,dist),.06]:[-1.65,dist*.49,dist]));
+      controls.target.set(0,.78,0);controls.update();return;
+    }
     camera.position.set(...(overhead?[0,Math.max(9,d),.06]:[-1.48,d*.47,d]));
     controls.target.set(0,.85,0);controls.update();
   };
@@ -159,8 +174,15 @@ export async function buildStage(canvas,world){
     },
     glb:async o=>(await new GLTFLoader().loadAsync(o.url)).scene
   };
-  if(night)studio(scene);else decor(scene);
+  let cutaway;
+  if(warm)cutaway=buildSunset(scene,world);
+  else if(night)studio(scene);else decor(scene);
   for(const item of world.items.values()){
+    if(warm&&['fixture','chair','table'].includes(item.type)){
+      const anchor=new T.Group();
+      anchor.userData.seat=item;
+      attach(item,anchor);continue;
+    }
     if(!Object.hasOwn(factories,item.type))throw Error('缺少物件类型 '+item.type);
     attach(item,await factories[item.type](item));
   }
@@ -200,6 +222,6 @@ export async function buildStage(canvas,world){
     }
     scene.updateMatrixWorld();
   }
-  function render(){controls.update();renderer.render(scene,camera);}
-  return {scene,camera,view,controls,occluder,nodes,sync,showHands,render};
+  function render(){controls.update();cutaway?.(camera);renderer.render(scene,camera);}
+  return {canvas,scene,camera,view,controls,occluder,nodes,sync,showHands,render};
 }

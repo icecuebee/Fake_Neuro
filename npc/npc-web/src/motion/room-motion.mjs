@@ -65,7 +65,7 @@ export function steer(root,point,heading,yaw,front){
   return {point:aim,yaw:goal,speed,travel};
 }
 
-export function roomMotion(T,{rig,room,world,body,blocked,notice,occupied}){
+export function roomMotion(T,{rig,room,world,body,blocked,notice,occupied,findPath}){
   const V=T.Vector3,Q=T.Quaternion,up=new V(0,1,0),root=rig.vrm.scene;
   const node=k=>rig.vrm.humanoid.getNormalizedBoneNode(k);
   const pos=b=>b.getWorldPosition(new V()),rot=b=>b.getWorldQuaternion(new Q());
@@ -111,6 +111,14 @@ export function roomMotion(T,{rig,room,world,body,blocked,notice,occupied}){
     const start=pos(hips),target=crouch?start.clone().addScaledVector(front,-.135):chairGoal.clone().addScaledVector(front,.025);
     target.y=crouch?start.y-(start.y-pos(legs[0][2]).y)*.50:chairGoal.y+.068;
     const feet=legs.map(([a,b,c])=>({p:pos(c),q:rot(c),a:pos(a).distanceTo(pos(b)),b:pos(b).distanceTo(pos(c))}));
+    const spec=room.chair?.userData?.seat;
+    if(spec&&!crouch){
+      const high=spec.style==='stool';
+      for(const ankle of feet){
+        ankle.p.addScaledVector(front,((high?.2:.36)-spec.approach)*k);
+        if(high)ankle.p.y+=.225*k+.1*bend;
+      }
+    }
     savedHip=hips.position.clone();
     const pelvis=start.lerp(target,k).addScaledVector(front,.045*bend);
     hips.position.copy(hips.parent.worldToLocal(pelvis));
@@ -140,6 +148,7 @@ export function roomMotion(T,{rig,room,world,body,blocked,notice,occupied}){
     if (/^(?:深蹲|蹲一下|蹲起|蹲(?:下|一下)?[，,]?再(?:站起来?|起身|起来))$/.test(command)) return 'squat';
     if (/^(?:蹲|蹲下|蹲下来|蹲着|保持下蹲|下蹲|蹲下保持)$/.test(command)) return 'crouch';
     if (/^(?:站起|站起来|起来|起身|站直|站好|离开椅子)$/.test(command)) return 'stand';
+    if(room.chair?.userData?.seat&&/^(?:走到|去坐|去|坐到|坐在|坐上|坐|到)?(?:那张|那把|这张|这把)?(?:三人|单人|长条|长|蓝色|黄色)?(?:沙发|吧台|吧椅|高脚椅)(?:上面|上|旁边|中间|左边|右边|的|椅子|吧椅|第?[一二三123][号把个张]|坐下|坐一会儿?|坐坐|坐)*$/.test(command)&&command.includes('坐'))return 'sit';
     const chair='(?:那把|这把|那张|这张|旁边的|附近的)?(?:椅子|凳子|座椅)';
     if (/^(?:坐下|坐下来|坐一会儿?|坐坐|坐|坐好)$/.test(command) ||
         new RegExp('^(?:坐到|坐在|坐上|去坐|走到|去)'+chair+'(?:上|上面|旁边)?(?:坐下|坐一会儿?)?$').test(command) && command.includes('坐')) return 'sit';
@@ -155,7 +164,7 @@ export function roomMotion(T,{rig,room,world,body,blocked,notice,occupied}){
   }
   function reset(){cancel();restore();seat=crouch=0;following=null;settle=null;scanYaw=0;room.reserved=false}
   function cancel(){if(phase){seat=seat>=.5?1:0;finish(false,'已停止。')}}
-  function run(kind){
+  function run(kind,selected=false){
     cancel();settle=null;command=kind;
     return new Promise(done=>{
       resolve=done;following=null;
@@ -171,6 +180,11 @@ export function roomMotion(T,{rig,room,world,body,blocked,notice,occupied}){
       if(kind==='stand'){if(!seat)return finish(true,'我已经站着了。');change('rise');return}
       if(seat)return finish(true,'我就在椅子上。');
       if(occupied()||!rig.stance.supported)return finish(false,'现在还不能走过去。');
+      // Direct seat selection supplies a known destination. Spoken requests
+      // still use the resident's own visual search.
+      if(selected&&kind==='sit'&&room.chair?.userData?.seat){
+        found({occupied:room.mode!=='idle'});return;
+      }
       // Reuse the last inspected seat when still directly in front of it.
       if(kind==="sit"&&chairGoal&&room.chair.visible&&ground(root.position).distanceTo(ground(chairGoal))<.48&&
           ground(room.chair.position).distanceTo(ground(chairGoal))<.01){
@@ -195,13 +209,17 @@ export function roomMotion(T,{rig,room,world,body,blocked,notice,occupied}){
     if(chair.occupied||room.mode!=='idle')return finish(false,'椅子已经有人用了。');
     room.reserved=true;
     const obj=room.chair;
-    chairGoal=obj.localToWorld(new V(0,.4945,0));
+    const spec=obj.userData?.seat;
+    chairGoal=obj.localToWorld(new V(0,spec?.height??.4945,0));
     const outward=new V(0,0,-1).applyQuaternion(rot(obj));
     heading=Math.atan2(outward.x,outward.z);
-    const end=ground(chairGoal).addScaledVector(outward,.36);
+    const end=ground(chairGoal).addScaledVector(outward,spec?.approach??.36);
     const start=ground(root.position);
     route=[end];
-    if(obstruction(start,end)){
+    if(findPath&&obstruction(start,end)){
+      route=findPath(start,end,(p,q)=>!obstruction(p,q));
+      if(!route)return finish(false,'到椅子的路被挡住了。');
+    }else if(obstruction(start,end)){
       const mid=start.clone().lerp(end,.5),center=ground(chairGoal);
       const side=new V(end.z-start.z,0,start.x-end.x).normalize();
       const across=new V(outward.z,0,-outward.x);
@@ -248,9 +266,13 @@ export function roomMotion(T,{rig,room,world,body,blocked,notice,occupied}){
     }else if(phase==='walk'){
       if(elapsed>16||room.seated||!room.chair.visible)return finish(false,'现在没法走到椅子前。');
       const [next,end]=route;
-      if(end&&ground(root.position).distanceTo(next)<.14){route.shift();return}
+      if(end&&ground(root.position).distanceTo(next)<.14&&!obstruction(root.position,end)){route.shift();return}
       const face=end?Math.atan2(end.x-next.x,end.z-next.z):heading;
-      if(rig.stance.walkTo(next,face,dt,(p,q)=>obstruction(q,p))){
+      const arrived=rig.stance.walkTo(next,face,dt,(p,q)=>obstruction(q,p));
+      // A planted stance can keep correcting a sub-degree residual at ±pi.
+      const aligned=room.chair.userData?.seat&&!end&&ground(root.position).distanceTo(next)<.015&&
+        Math.cos(rig.stance.state.yaw-face)>.999&&!rig.stance.state.stepping;
+      if(arrived||aligned){
         route.shift();
         if(!route.length){
           if(command==='walk')return finish(true,'我到椅子旁边了。');

@@ -37,6 +37,7 @@ export function respond(a,peer,kind,previous='',turn=1){
   if(kind==='cup')return a.sees?'嗯，我也看见了，在'+a.notebook.recall('cup').where.replace('你手里','玩家手里')+'。':
     '我这里看不见，不过听到你说的位置了。';
   if(kind==='nod')return '好啊，'+peer.name+'，跟上你了。';
+  if(a.profile)return a.profile.chat;
   return a.style==='活泼'?'想听你讲讲，今天碰到了什么有趣的事！':'就聊聊现在吧，难得大家都有空。';
 }
 export function bindSocial(run,log){

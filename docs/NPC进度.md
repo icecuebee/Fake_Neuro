@@ -1,5 +1,84 @@
 # NPC 端
 
+**合并多人客厅前先读 [多人客厅接手指南](多人客厅接手指南.md)**。包含触发方式、输入与骨骼执行顺序、进食状态及回归命令。请按实际位移、姿态和物品状态验收 API。
+
+## 2026-12-21　动作过渡与空盘停止
+
+待机、手机与任务之间使用约 0.46 秒的局部骨骼过渡。进食改为从盘中取真实菜块，最后一口吃完即收勺，中断归还尚未入口的食物。新增过渡与任意份量测试，完整用餐检查已加入 unified:regress。HTTP v1 未变化。
+
+## 2026-12-21　多人客厅的站姿、性格与进食校准
+
+- 角色名旁的下拉框分别设置直接、活泼、温柔、内敛、慵懒，按角色保存在当前浏览器。src/lounge/temperament.js 更新传给 createBrain 的同一个 persona 对象，替换性格描述、口头语、示例和动作倾向。切换不清空记忆。Mock 的寒暄、闲聊、做菜、邀请和接受台词也有区分。个人设置不会随项目提交。
+- 待机在各自三个偏好姿势间轮换，间隔约 21 至 52 秒。重心侧移时保留足部目标，下一帧先还原临时骨骼修改。手机模式保留右臂、握持和注视控制，交互、移动、坐姿及用餐优先。运行 npm run relax:e2e 检查预览、设置持久化和合成 API 请求中的性格内容。
+- tableware.js 以头部旋转和眼线定位嘴边，按餐勺长度解算手腕。用餐暂时驱动 aa 口型，说话时让给语音口型。npm run cooking:e2e 会从侧面拍摄并检查勺头到头部中心的前向间距。若更换 VRM，需要重新看侧面，特别是没有眼骨的模型。
+
+## 2026-12-21　杏橙客厅的做菜任务
+
+在多人客厅说“林曳，去厨房做点菜”或“小屿，炒个菜”。“零一”也可叫到林曳。只有听见请求且空手的角色能接单，群发只指派一人。翻炒约 28 秒，期间可与另一位角色聊天。按 Esc 或点中断可取消，持锅时取消会把锅复位到灶台。无需修改 shared v1。
+
+- 合并前请继续执行下节的 API 检查。保留 session.js 的 reply → motionAnswer → respondWithMotion → runInteraction → controller.execute。模型负责接受、追问或拒绝，本地负责实际执行。不能只播放台词就结束，也不要在收到部分文字时抢先启动动作。
+- src/lounge/cooking.js 的 planMeal 根据所在位置、锅的位置、是否炒熟和是否已招呼来搜索技能序列。每一步完成后再更新事实并重算。现在由 drawer → pour → go-bar → serve → invite 完成装盘上桌。锅始终放回灶台，下一轮仍从灶台取锅。修改厨房几何时同步检查 stations、锅柄和手腕目标。行走要同时检查落脚和朝向，尤其是转到正负 π 的边界。
+- 锅是单一共享物件。握持时由 directorIK.solve 驱动手指与手臂，锅跟随实际手腕。厨师从灶台下抽屉取盘，翻锅将食物转移到盘子上，端至吧台无椅侧。放盘后才调用 perform 招呼大家，双手撑桌等待同伴，结束后让开位置。长期堵路会终止任务。当前只实现炒菜这一组技能，食材为视觉表现，无库存和菜谱模拟。
+- session.js 用 perform 的实际听众名单选择同伴。Mock 有空座且双手空闲时接受邀请。API 由同伴独立给出 act 或 decline。确认接受后沿用 moveFor 与座位占用检查，落座成功才启动 tableware.js 的口袋取勺和五次进食循环。中途起身、打断或换动作应解除餐具控制。优先服务已坐下的同伴，其次选中间空位，再选左右空位。
+- 在 npc/npc-web 运行 npm run unified:check 与 npm run cooking:e2e。后者使用浏览器和合成 API 响应，无需密钥。通过 window.__lounge().cooking 检查 phase、actor、location、pan、gripError、plate、plated、guest、utensil 和 bites。另设环境变量 NPC_MEAL_ALTERNATE=1 测中间座已占，或 NPC_MEAL_API=1 测合成 API 的厨师与食客两次决策。
+
+## 2026-12-21　七座点选、林曳模型与 API 合并检查
+
+杏橙客厅右上角“落座”可以选玩家、林曳或小屿，点三人沙发的具体坐垫、单人沙发或三个吧椅之一。点同一位置起身，点别处换座。选择器随在场名单更新，与对话收件人分开。厨房操作点仍控制玩家。单人沙发现位于长沙发靠镜头的一端，即坐在长沙发上的角色左手边，替代早先的靠厨房布局。
+
+- 玩家沿 player-navigation.js 的目标路径移动，座高按家具变化。NPC 点选走 session.js 的 seatNpc → moveFor → roomMotion.run，指定已知位置后仍走寻路和占用检查。口头找椅子继续走视野检查。world.reserve 和 release 对玩家与 NPC 共用，勿绕过。
+- scripts/prepare-avatar.mjs 在本地从 avatar-mocap/src/assets/models/262410318834873893.vrm 生成 npc/npc-web/public/lin-preview.vrm，不覆盖已有文件。此模型未纳入 Git。新机器可在后一路径放入有使用权且骨架兼容的独立 VRM，缺失时界面提示并回退旧模型。不要提交本地模型。小屿和玩家模型保持原样。
+- 在 npc/npc-web 执行 npm run seat-picker:e2e，检查三人同时坐三把吧椅，再让两位 NPC 分别换到单人沙发和长沙发中座。共享 HTTP v1 未改。
+
+### 交接重点　防止 API 能说话却不动
+
+在 34f67c3 的多人路径里，模型结果被缩减为 {a,plan}。骨骼目标和执行顺序在回复转换中丢失，Mock 的本地分支又能独立完成部分动作，所以只测试 Mock 会漏掉问题。排查时先分清输入、模型决策和动作执行。
+
+1. 语音转写从 HTTP v1 的 utterance 经 link/inbox.js、link/vision.js 进入玩家回合。只有视觉的回合允许空文本。不要把推测意图当台词，也不要因为 NPC 开口就认定动作正常。
+2. 保留 brain/index.js 的 plan、body、execution、source、validation 和 failure。模型原始目标在 utterance.body，时序在 utterance.execution。普通表演用的顶层 body 和 timeline 不能因为单独出现 execution 就清空。
+3. 多人入口 src/lounge/session.js 应保留 motionAnswer → respondWithMotion → runInteraction。自身目标使用 directorIK.prepare / accept / start，对玩家的动作走 contact.execute，场景任务走 moveFor。每帧仍需更新控制器并通过 rig.apply 写回 VRM。保留说话前、同步、说话后和分段时序。拒绝、追问、校验失败或中断不得触发被请求动作。单人页能用不代表多人页已接入。
+4. 修改模型适配、输入、角色调度或骨骼模块后，合并前请在 npc/npc-web 运行 npm run api-motion:e2e。该脚本使用嵌入式联调页、模拟 v1 语音事件及模拟模型端点，无需密钥。核对指眼睛时自身控制器激活，拒绝时无位移，同意后实际走到玩家身后并结束。已纳入 npm run unified:regress，不能只检查台词或请求成功。Playwright 没有自带 Chromium 时，可用 NPC_TEST_BROWSER 指向本机 Chrome 可执行文件。
+5. 有可用 API 时另做真实联调，分别点名林曳、小屿，检查指眼睛、走到身后、拒绝以及中断后下一轮。模拟回包无法验证服务商实际返回的计划。记录失败阶段，勿将密钥、真实音频或原始个人对话写入仓库。
+
+## 2026-12-21　多人 API 动作恢复与玩家点击移动
+
+- 对照 34f67c3 的多人 session 和单人 main，原多人回复只返回 plan，没有完整传递 utterance.body 和 execution。现在保留返回的动作与时序，区别自身 IK、玩家接触、普通表演时间线、场景动作。明确拒绝或追问时不启动相应任务，移动到位后容忍微小角度误差。兼容部分服务误放在顶层的目标动作数据。
+- 杏橙客厅单人沙发移到蓝色沙发左侧靠厨房。player-navigation.js 按坐垫和靠背拾取，点击沙发自动走近、转身、落座，座位与 NPC 互斥。再点同一座、按方向移动键或 Esc 可起身。灶台、备餐台、橱柜、水槽、冰箱和吧台可点击走近并朝向，不操作电器。场景拖动旋转保留。
+- 从 npc/npc-web 运行 node scripts/lounge-api-motion-e2e.mjs，测试使用嵌入式联调页、模拟 HTTP v1 voice 事件与合成 API 回包，验证指眼睛、拒绝不动和走到玩家身后。未发送真实音频或使用付费密钥。node scripts/player-click-e2e.mjs 验证长沙发中座、单人沙发、灶台与冰箱。node scripts/sunset-e2e.mjs 验证 NPC 在新布局换座。node --test scripts/lounge.test.mjs 覆盖全部点击目标路径和座位互斥。共享协议未变化。
+
+## 2026-12-21　杏橙客厅默认场景
+
+- 多人页 lounge.html 及 start-social.cmd 默认进入杏橙客厅。原日光客厅用 ?scene=lounge，夜间排练室用 ?scene=studio，可从场景下拉框切换。单人独立页和 NPC-Link-v1 发行快照未变。
+- npc-web/src/lounge/sunset.js 定义米制布局、碰撞和座位分配，sunset-decor.js 使用程序几何与顶点色，按地面、背景墙、窗、家具合并为 4 个静态批次，共 19,068 个三角面，不含角色、落地灯和杯子。没有电视、电视柜和默认屏风。边桌和茶几沿用 left / right 杯子接口。
+- 224 cm 长沙发三座，单人沙发一座，座高 44 cm。244 × 70 cm 靠墙吧台高 90 cm，三个 63 cm 吧椅配脚踏。座位单独占用，NPC 能按名称换座。房间边界 8.6 × 7.3 m，厨房和沙发之间留有通路。厨房电器仅用于布景。
+- 从 npc/npc-web 执行 node --test scripts/lounge.test.mjs 验证七座路径、厨房通道和面数。node scripts/sunset-e2e.mjs 使用 Playwright，可指定 NPC_TEST_BROWSER 和 NPC_TEST_GPU=1。在 Mock 下验证小屿坐三人沙发、林曳坐单人沙发、换到吧台中间和站起。共享接口未变。
+
+## 2026-12-21　小屿握手机、刷帖反应和追问
+
+- lounge/phone-grip.js 按手掌骨架拟合屏幕朝向，四指在背面握持，拇指在正面滑动。手部姿态在下一帧还原，收起后释放控制。
+- lounge/phone-feed.js 提供 8 条本地虚构帖子，屏幕标题、表情和回答来自同一条记录。仅本次会话记最近 4 条。支持询问刚刷到什么、为什么笑或生气，Mock 和 API 模式均优先本地回答。没有访问真实社交平台。
+- 在 npc/npc-web 下运行 node scripts/check-phone.mjs 和 node scripts/phone-feed-e2e.mjs。后者用浏览器检查先笑后生气，再连续询问当前内容和笑的原因。未改共享接口。
+
+## 2026-12-21　小屿看手机姿势与视线
+
+- lounge/phone.js 让屏幕负 Z 面朝双眼中点，按当前 avatar.vrm 骨架将右腕收至胸前。被叫到时肘部保持弯曲，右手向外、向下让开。
+- lounge/session.js 刷手机时用屏幕局部坐标生成扫视目标，避免回退到场景摄像机，听人说话时恢复原注意力逻辑。
+- npc/npc-web 下运行 node scripts/check-phone.mjs，检查实际模型的腕部位置、屏幕法线、视线范围和听话姿势。共享接口无变更。
+
+## 2026-12-21　客厅绕行、找人和小屿手机待机
+
+- 多人客厅玩家互动、NPC 结对和走向椅子共享 findPath。屏风额外保留边框和肩宽，角色占位时不能展开。折叠后可直行。
+- 支持“走到我面前”。听到需要接近玩家的请求但看不清时，原地转圈，按固定空地巡查。确认看清后说“啊，原来你在这里！”，再继续原互动流程。没有听到时不会触发，找不到时会询问，可中断。
+- 小屿空闲约 6 秒掏手机，点名时放低，执行任务时收起。手机是程序生成的道具，手部动作按当前模型调整。
+- scripts/lounge-search-e2e.mjs 在浏览器 Mock 模式测试手机、点名、隔屏风找人、绕到玩家面前。scripts/lounge.test.mjs 覆盖屏风收展和桌边取杯落点。未改共享协议，未测试真实 API 和麦克风。
+
+## 2026-12-21　多人客厅恢复玩家互动
+
+- lounge/session.js 复用单人互动控制器与发言顺序。Mock 使用本地动作解析，API 保留 body 和 execution，拒绝或追问时不执行。同一句未点名的走位请求只选一人。
+- lounge/player-route.js 在家具与其他角色之间寻路，绕开玩家，身后靠墙时缩短站位距离。保留视野检查、玩家离开时中止及手动中断。未改共享接口。
+- 在 npc/npc-web 运行 node scripts/player-contact-e2e.mjs，可用 NPC_TEST_BROWSER 指定 Chrome 路径。单人和多人默认场景连续输入“抱抱我”“走到我身后”通过，检查了动作阶段和落点。Mock 文本测试未覆盖真实 API 和麦克风。
+- 共享协议、unified:check、link:check、build、严格回归 45 套件 4959 项断言通过。
+
 ## 2026-12-21　统一架构第一阶段
 
 独立分支 `codex/npc-unified-v1` 从 `90c37ea` 分出。双击 [start-social.cmd](../npc/start-social.cmd) 进入多人主场景。详见[试用与回归](../npc/README.md#统一版第一阶段)。原单人入口、玩家采集代码及 HTTP v1 保留。

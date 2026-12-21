@@ -23,7 +23,7 @@ try{
     await done();
   };
   try{
-    await page.goto(server.resolvedUrls.local[0]+'lounge.html');
+    await page.goto(server.resolvedUrls.local[0]+'lounge.html?scene=lounge');
     await wait(()=>window.__lounge?.().actors.every(a=>a.seen));
     const initial=await state();
     assert.equal(initial.models,3);

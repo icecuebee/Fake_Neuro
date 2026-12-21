@@ -3,7 +3,7 @@
   "bounds":{"x":3.35,"z":2.68},
   "actors":[
     {"id":"player_1","name":"你","kind":"player","model":"/player-preview.vrm","x":0,"z":1.95,"yaw":3.14159},
-    {"id":"lin","name":"林曳","kind":"npc","model":"/npc-preview.vrm","x":-1.12,"z":-0.84,"seat":"west","color":"#af4d30","style":"直接","greeting":"你来了。要坐一会儿吗？"},
+    {"id":"lin","name":"林曳","kind":"npc","model":"/lin-preview.vrm","x":-1.12,"z":-0.84,"seat":"west","color":"#af4d30","style":"直接","greeting":"你来了。要坐一会儿吗？"},
     {"id":"yu","name":"小屿","kind":"npc","model":"/avatar.vrm","x":1.12,"z":-0.84,"seat":"east","color":"#16695e","style":"活泼","greeting":"嗨！我在这边，来聊聊吧。"}
   ],
   "objects":[

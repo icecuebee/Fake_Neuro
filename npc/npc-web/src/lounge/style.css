@@ -94,3 +94,8 @@ h2{font-size:16px;margin-bottom:12px;letter-spacing:.06em}
 }
 @media(max-width:1040px){#title{display:none}.quick{gap:4px}.quick button{font-size:13px;padding:6px}}
 @media(max-width:680px){header{height:auto;flex-wrap:wrap;padding:6px 0}header small{display:none}}
+
+#seat-picker:not([hidden]){display:inline-flex;gap:5px;align-items:center;padding:3px 6px 3px 10px;border-radius:12px;background:#fffaf2ef;font-size:13px}
+#seat-actor{padding:4px 5px;max-width:84px}
+
+.card div{flex-wrap:wrap;gap:5px}.card .trait{font:inherit;font-size:13px;color:var(--ink);border:1px solid currentColor;background:white;border-radius:7px;padding:3px 5px;cursor:pointer}

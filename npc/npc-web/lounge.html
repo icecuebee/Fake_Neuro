@@ -10,7 +10,7 @@
 <body>
 <header>
   <h1><svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 21h26M7 26h18M7 21a9 9 0 0 1 18 0M16 3v4M5 7l3 3m19-3-3 3M2 14l2 1m26-1-2 1"/></svg><span id="title">日光客厅</span></h1>
-  <select id="preset" aria-label="切换场景并重置互动" title="切换场景会重置本轮互动"><option value="lounge">日光客厅</option><option value="studio">夜间排练室</option></select>
+  <select id="preset" aria-label="切换场景并重置互动" title="切换场景会重置本轮互动"><option value="sunset">杏橙客厅</option><option value="lounge">日光客厅</option><option value="studio">夜间排练室</option></select>
   <label class="cast">NPC 人数<select id="cast" aria-label="NPC 人数" title="留在本场景，选择在场的 NPC" disabled>
     <option value="all">2 位 · 全部</option>
   </select></label>
@@ -39,7 +39,7 @@
     <div class="viewport">
       <canvas aria-label="可以拖动视角的互动场景"></canvas>
       <div id="speech" aria-hidden="true" hidden><b></b><p></p></div>
-      <div class="tools"><button id="view">俯视</button><button id="home">玩家归位</button></div>
+      <div class="tools"><label id="seat-picker" hidden>落座 <select id="seat-actor" aria-label="点击座位时控制谁"><option value="player_1">玩家</option></select></label><button id="view">俯视</button><button id="home">玩家归位</button></div>
       <div class="hint">拖动旋转 · 滚轮缩放　 W / S 前后移动　 A / D 转身</div>
       <div id="loading">正在载入客厅和 3 个角色…</div>
     </div>

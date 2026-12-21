@@ -1,3 +1,4 @@
+import {findPath} from './player-route.js';
 import {Vector3,MathUtils} from 'three';
 import {grips,socialGrip,describeProp,driveGrips,measureGrips} from '../play/grasp.js';
 import {planContact} from '../play/contactPlan.js';
@@ -78,10 +79,22 @@ export function createPair({actors,world,nodes,body,log}){
       signal.addEventListener('abort',task.cancel,{once:true});
     });
   }
+  const routes=new WeakMap();
   function walk(a,to,yaw,dt){
     const peer=actors.find(b=>b!==a);
-    return a.rig.stance.walkTo(to,yaw,dt,(next,prev)=>
-      world.blocked(prev,next,.105)||next.distanceTo(body.pos)<.43||next.distanceTo(pos(peer))<.43);
+    const clear=(p,q)=>!world.blocked(p,q,.13);
+    let route=routes.get(a);
+    if(!route?.length||!route.at(-1).equals(to)||!clear(pos(a),route[0])){
+      route=findPath(pos(a),to,clear);
+      if(!route)return false;
+      routes.set(a,route);
+    }
+    if(route.length>1&&pos(a).distanceTo(route[0])<.13&&clear(pos(a),route[1]))route.shift();
+    const [way,next]=route;
+    const done=a.rig.stance.walkTo(way,next?Math.atan2(next.x-way.x,next.z-way.z):yaw,dt,(q,p)=>
+      !clear(p,q)||q.distanceTo(body.pos)<.43||q.distanceTo(pos(peer))<.43);
+    if(done)route.shift();
+    return done&&!next;
   }
   function tick(dt){
     const driven=new Set();
@@ -123,7 +136,10 @@ export function createPair({actors,world,nodes,body,log}){
       return measureGrips(x.rig,contacts,point);
     };
     if(phase==='走向桌边'){
-      if(walk(a,new Vector3(surface.x+.10,0,surface.z-.48),0,dt))next();
+      // Approach the coffee table across its short dimension.
+      const sideOn=surface.size[1]>surface.size[0];
+      const pickup=sideOn?new Vector3(surface.x-.48,0,surface.z-.1):new Vector3(surface.x+.10,0,surface.z-.48);
+      if(walk(a,pickup,sideOn?Math.PI/2:0,dt))next();
     }else if(phase==='取杯'){
       const p=nodes.get('cup').position.clone();
       a.rig.stance.bend(Math.max(.04,a.rig.arms.right.shoulder.y-p.y-.16),dt);

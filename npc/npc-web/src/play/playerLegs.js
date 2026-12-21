@@ -60,7 +60,7 @@ export function playerLegs(vrm,body) {
     const sit=MathUtils.smootherstep(seat,0,1);
     const step=weight*stride*Math.sin(phase);
     const drop=a+b-Math.sqrt((a+b)**2-step**2)+weight*.006;
-    hips.position.y-=MathUtils.lerp(drop,Math.max(0,height-seatHeight),sit)/hips.parent.getWorldScale(local).y;
+    hips.position.y-=MathUtils.lerp(drop,Math.max(0,height-(this.hipHeight??seatHeight)),sit)/hips.parent.getWorldScale(local).y;
     for(const leg of legs){
       const pose=gait(phase,weight,direction,leg.side,a,b,stride,drop);
       rotate(leg.thigh, MathUtils.lerp(pose.thigh,1.55,sit));

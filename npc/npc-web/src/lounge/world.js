@@ -59,7 +59,7 @@ export function createWorld(spec) {
       if((!item.enabled&&item.type!=='lamp') || !item.size || item.id===ignore)continue;
       let near=0,far=1;
       for(const [axis,i] of [['x',0],['z',1]]){
-        const half=item.size[i]/2+radius, c=item[axis]-a[axis], d=b[axis]-a[axis];
+        const half=item.size[i]/2+(item.type==='partition'?Math.max(.235,radius)+.02:radius), c=item[axis]-a[axis], d=b[axis]-a[axis];
         if(Math.abs(d)<1e-8){if(Math.abs(c)>half)far=-1;continue;}
         const t=(c-half)/d,u=(c+half)/d;
         near=Math.max(near,Math.min(t,u));far=Math.min(far,Math.max(t,u));

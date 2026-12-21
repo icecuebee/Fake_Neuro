@@ -45,7 +45,7 @@ export function taskSpace(T,{rig,playerAvatar,director}){
     const out=[];
     for(const part of line.split(/然后|接着|再|[，,；;]/)){
       if(!part)continue;
-      const walk=part.match(/(?:走|站|绕|移|跑|去|到|来).{0,6}我(?:的)?(?:身)?(后|前|左|右|背后)/);
+      const walk=part.match(/(?:走|站|绕|移|跑|去|到|来).{0,6}我(?:的)?(?:身|面)?(后|前|左|右|背后)/);
       if(walk){
         const approach=({前:'front',后:'back',背后:'back',左:'left',右:'right'})[walk[1]];
         out.push({who:'player',move:true,approach});continue;

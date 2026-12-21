@@ -19,3 +19,8 @@ if (!existsSync(playerFile)) copyFileSync(previewFile,playerFile,constants.COPYF
 // 场景互动以交接使用的两具角色为基准，不替换独立模式的本机角色。
 const jointNpc = new URL('../public/npc-preview.vrm',import.meta.url);
 if (!existsSync(jointNpc)) copyFileSync(sample,jointNpc,constants.COPYFILE_EXCL);
+
+// Local-only, independent from the two legacy avatar slots.
+const lin=new URL('../public/lin-preview.vrm',import.meta.url);
+const alternate=new URL('../../../avatar-mocap/src/assets/models/262410318834873893.vrm',import.meta.url);
+if(!existsSync(lin)&&existsSync(alternate))copyFileSync(alternate,lin,constants.COPYFILE_EXCL);

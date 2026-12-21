@@ -429,6 +429,16 @@ export function createBrain(opts) {
         break;
       }
 
+      // Some compatible endpoints place IK steps beside utterance. Keep
+      // ordinary top-level expressive body tracks in the normal validator.
+      if(opts.bodyContext&&parsed?.utterance&&typeof parsed.utterance==='object'){
+        if(!parsed.utterance.execution&&parsed.execution)parsed.utterance.execution=parsed.execution;
+        if(Array.isArray(parsed.body)&&parsed.body.length&&parsed.body.every(s=>
+            typeof s?.target==='string'&&(s.hand||s.who||s.foot||s.move||s.wrap))){
+          parsed.utterance.body??=parsed.body;
+          parsed.body=[];
+        }
+      }
       const behavior = lockedChoice ?? decide(parsed?.utterance?.behavior, 'llm',parsed?.utterance?.reading,parsed?.utterance?.exchange,parsed?.utterance?.text,parsed?.utterance?.motive,parsed?.utterance?.waitAction);
       const v = preparePlan(parsed, behavior);
       if (behavior?.reason) v.warnings.push(behavior.reason);
