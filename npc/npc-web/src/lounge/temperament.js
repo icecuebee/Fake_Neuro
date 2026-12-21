@@ -84,15 +84,15 @@ export function relaxedStance(a){
     if(!saved)return;
     hips.position.copy(saved.pos);spine.quaternion.copy(saved.spine);saved=null;
   }
-  function apply(dt,blocked){
+  function apply(dt,blocked,otherPose){
     if(!hips||!spine||!profile)return;
     if(blocked){weight=0;return}
     elapsed+=dt;
-    if(elapsed>limit)change=true;
+    if(elapsed>limit||pose===otherPose)change=true;
     weight=T.MathUtils.clamp(weight+(change?-1:1)*dt*1.24,0,1);
     if(change&&weight===0){
-      const choices=profile.poses.filter(x=>x!==pose);
-      pose=limit===0?profile.poses[0]:choices[Math.floor(Math.random()*choices.length)];
+      const choices=profile.poses.filter(x=>x!==pose&&x!==otherPose);
+      pose=limit===0?choices[0]:choices[Math.floor(Math.random()*choices.length)];
       side=limit===0?(a.id==='lin'?1:-1):-side;
       elapsed=0;limit=profile.seconds+Math.random()*10;change=false;
     }
@@ -109,6 +109,15 @@ export function relaxedStance(a){
     spine.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(axis,-side*amount*1.65));
     sides.forEach((s,i)=>a.directorIK.leg(s,feet[i],front,1));
     const phone=a.phone&&a.phone.mode!=='pocket';
+    const at=n=>node(n).getWorldPosition(new V());
+    const span=at('leftUpperArm').distanceTo(at('rightUpperArm'));
+    const waist=T.MathUtils.clamp(span*.46,.112,.158);
+    const crossed=!phone&&(pose==='抱臂'||pose==='轻抱');
+    // Start with crossed forearms, then fit each palm against the other elbow.
+    const start=new Map();
+    if(crossed)for(const s of sides)for(const joint of ['UpperArm','LowerArm','Hand']){
+      const b=node(s+joint);start.set(b,b.quaternion.clone());
+    }
     for(const hand of sides){
       const sign=hand==='right'?1:-1;
       if(phone&&sign===1)continue;
@@ -118,8 +127,8 @@ export function relaxedStance(a){
         x=.012;y=.124;z=.185;dir=[1,.24,.03];palm=[0,1,0];
       }else if(phone||pose==='叉腰'||pose==='偏站'){
         if(!phone&&sign!==side)continue;
-        x=.155*sign;y=pose==='叉腰'?.12:.045;z=.058;
-        dir=[-sign*.45,-1,.28];palm=[-sign,0,0];
+        x=(waist+.025)*sign;y=pose==='叉腰'?.145:.085;z=.015;
+        dir=[-sign*.23,-.75,.68];palm=[-sign,0,0];
       }else{
         x=(pose==='搭腕'?.013:-.087)*sign;
         y=pose==='搭腕'?-.015:pose==='轻抱'?.142:.225;
@@ -128,9 +137,23 @@ export function relaxedStance(a){
       }
       const vec=([x,y,z])=>right.clone().multiplyScalar(x).addScaledVector(front,z).setY(y);
       a.directorIK.solve({target:'front',offset:[0,0,0],fingers:'11111',worldGoal:center.clone().add(vec([x,y,z])),
-        worldDir:vec(dir).normalize(),worldPalm:vec(palm).normalize(),worldPole:vec([sign*.7,-1,.12])},hand,w);
+        worldDir:vec(dir).normalize(),worldPalm:vec(palm).normalize(),worldPole:vec([sign*(pose==='叉腰'?1.6:.7),-1,pose==='叉腰'?-.65:.12])},hand,crossed?1:w);
+    }
+    if(crossed){
+      for(let pass=0;pass<3;pass++)for(const hand of sides){
+        const sign=hand==='right'?1:-1;
+        const other=hand==='right'?'left':'right';
+        const elbow=at(other+'LowerArm');
+        const rest=elbow.lerp(at(other+'UpperArm'),sign>0?.22:.08).addScaledVector(front,.042);
+        const dir=right.clone().multiplyScalar(-sign).addScaledVector(front,-.34).setY(sign*.23).normalize();
+        const wrist=rest.addScaledVector(dir,-.074);
+        wrist.y=T.MathUtils.clamp(wrist.y,center.y+(pose==='抱臂'?.21:.15)+sign*.038,center.y+.34);
+        a.directorIK.solve({target:'front',offset:[0,0,0],fingers:'11111',worldGoal:wrist,worldDir:dir,
+          worldPalm:front.clone().negate(),worldPole:right.clone().multiplyScalar(sign*.46).addScaledVector(front,.62).setY(-1)},hand,1);
+      }
+      for(const [bone,q] of start)bone.quaternion.slerp(q,1-w);
     }
     hum.update();
   }
-  return {select,restore,apply,handoff,get pose(){return weight>.1?pose:null}};
+  return {select,restore,apply,handoff,get reserved(){return pose},get pose(){return weight>.1?pose:null}};
 }

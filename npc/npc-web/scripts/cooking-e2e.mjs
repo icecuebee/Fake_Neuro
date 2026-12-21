@@ -24,7 +24,7 @@ try{
         const req=r.request().postDataJSON();
         calls++;
         const plan=fallbackPlan(Number(req.messages.at(-1).content.match(/turn_id 用 (\d+)/)?.[1]||1));
-        plan.utterance.text=step==='deny'?'这次不行。':'好呀。';
+        plan.utterance.text=step==='deny'?'这次不行。':calls===3?'好吃吗？':'好呀。';
         plan.utterance.execution={decision:step==='deny'?'decline':'act',order:'during'};
         if(step==='deny')plan.utterance.body=[{who:'player',move:true,approach:'back'}];
         return r.fulfill({json:{choices:[{message:{content:JSON.stringify(plan)}}]}});
@@ -112,6 +112,7 @@ try{
     assert.ok(meal.cooking.remaining<23&&meal.cooking.remaining>0);
     await page.waitForFunction(()=>!__lounge().cooking.guest,null,{timeout:55000});
     const empty=await page.evaluate(()=>__lounge().cooking);
+    assert.equal(await page.evaluate(()=>__lounge().actors[1].mealReaction),'ask');
     assert.equal(empty.remaining,0);
     assert.equal(empty.onSpoon,0);
     assert.equal(empty.bites,5);
@@ -121,7 +122,7 @@ try{
     await page.click('#interrupt');
     if(alternate)continue;
     if(synthetic){
-      assert.equal(calls,2); // chef accepted, then the invited resident accepted
+      assert.equal(calls,3); // cook, guest, chef observing the first bite
       calls=0;step='deny';
     }else await enableApi();
     await send('小屿，去厨房做点菜');

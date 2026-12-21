@@ -110,6 +110,7 @@ export async function createSession(stage,world,log){
           if(!result.ok){log(null,result.message||'暂时无法落座。');return}
         }
         if(guest.move.seated&&world.owner(seat)===guest.id){
+          a.mealReaction=null;
           if(kitchen.eat(guest))log(null,guest.name+' · 从口袋取出餐勺，开始吃饭');
         }
       }catch{if(!signal.aborted)log(null,'菜已上桌，邀请中断。')}
@@ -195,6 +196,36 @@ export async function createSession(stage,world,log){
         b.pipeline.push(measured,time,epoch,document.hidden?hidden:b.entry??hidden);
     });
   }
+  async function noticeMeal(chef,guest){
+    if(busy||chef.mealReaction||!perceived(chef,guest.id)?.seen)return;
+    chef.mealReaction='watch';
+    busy=true;turns.open();
+    const signal=turns.signal;
+    const current=()=>!signal.aborted&&kitchen.guest===guest&&kitchen.actor===chef&&perceived(chef,guest.id)?.seen;
+    try{
+      const event=guest.name+'坐在吧台前，刚用勺子吃了一口你做的菜。';
+      remember(chef,'亲眼看到',event);
+      let choice=chef.style==='活泼'?'ask':'smile';
+      if(media.mode==='llm'){
+        const result=await media.think(chef,event,{signal,isCurrent:current,sceneContext:context(chef),stream:false,
+          requestBudgetMs:6500,bodyContext:'这是眼前发生的事。按性格选择一种反应。utterance.text 填“微笑”、“安静”或一句询问味道的简短问句。不要移动，不替对方回答。'});
+        if(!current())return;
+        const text=result.plan?.utterance?.text?.trim()||'';
+        choice=!result.validation?.ok||result.failure||result.source!=='llm'?'smile':
+          /微笑|笑眯眯/.test(text)?'smile':/好吃|味道|合口|口味|尝起来|咸淡/.test(text)?'ask':'watch';
+      }
+      if(!current())return;
+      chef.mealReaction=choice;
+      if(choice==='watch')return;
+      chef.smileAt=now();
+      if(choice==='ask'){
+        const plan=fallbackPlan(1);
+        plan.utterance.text=guest.name+'，好吃吗？';
+        await perform({a:chef,plan},signal);
+      }
+    }catch{if(current()){chef.mealReaction='smile';chef.smileAt=now()}}
+    finally{busy=false}
+  }
   function update(dt){
     const t=now(),prev=body.pos.clone();
     if(!nav?.update(dt)){
@@ -222,11 +253,15 @@ export async function createSession(stage,world,log){
       const target=peer&&(peer.seen||peer.heard)?other.rig.getHeadWorld(new T.Vector3()):
         a.entry?.seen||a.entry?.heard?playerAvatar.rig.getHeadWorld(new T.Vector3()):null;
       const reading=cooking?kitchen.gaze(a):a.phone?.target;
+      const face=a.phone?.feed.expressions(play.expressions)??play.expressions;
+      const age=t-a.smileAt;
+      const smile=kitchen?.actor===a&&kitchen.guest&&age>=0&&age<4.5?
+        .72*T.MathUtils.smoothstep(age,0,.5)*T.MathUtils.smoothstep(4.5-age,0,.9):0;
       a.rig.apply({dt,gestureBones:phone?{...play.gestureBones,...phone}:play.gestureBones,idleBones:drift.bones,restHands:drift.restHands,
-        expressions:a.phone?.feed.expressions(play.expressions)??play.expressions,blink:drift.blink,mouth:a.lips.active?a.lips.sample():kitchen?.guest===a?kitchen.mouth:play.mouth,gaze:reading?'player':play.gaze,
+        expressions:smile?{...face,happy:Math.max(face?.happy??0,smile)}:face,blink:drift.blink,mouth:a.lips.active?a.lips.sample():kitchen?.guest===a?kitchen.mouth:play.mouth,gaze:reading?'player':play.gaze,
         gazeTarget:reading??(a.search?null:target),headWant:cooking?.86:target&&!a.search&&!a.phone?.lift&&!a.move?.phase?a.attention.update(peer?.seen||peer?.heard?peer:a.entry,dt):0,saccade:reading?null:drift.saccade,camera:reading?null:stage.camera});
       const engaged=working||a.directorIK.active||a.speaking||a.player.playing||a.rig.stance.state.stepping||a.rig.stance.state.drop>.01;
-      a.relax.apply(dt,engaged);
+      a.relax.apply(dt,engaged,actors.find(b=>b!==a)?.relax.reserved);
       kitchen?.pose(a,dt);
       a.relax.handoff.finish(dt,engaged?'task':a.phone&&a.phone.mode!=='pocket'?'phone':'idle');
       a.phone?.attach();
@@ -236,6 +271,7 @@ export async function createSession(stage,world,log){
     if(t-lastSense<.075)return;
     lastSense=t;
     perceive(t);
+    if(kitchen?.guest&&kitchen.actor&&!kitchen.actor.mealReaction&&kitchen.snapshot().bites>0)noticeMeal(kitchen.actor,kitchen.guest);
     for(const a of actors){
       const note=reactToPlayer(a,{now:t,action,body,playerAvatar,
         occupied:kitchen?.actor===a||kitchen?.guest===a||busy&&!imitating||!!a.move?.phase||pair.carrying(a),onWave:stop});
@@ -631,7 +667,7 @@ export async function createSession(stage,world,log){
   function snapshot(){
     return {busy,cooking:kitchen?.snapshot(),navigation:nav?.snapshot(),pair:pair.snapshot(),live:live(),mode:media.mode,voice:media.playing,social:!!meeting,models:actors.length+1,holder:world.get('cup').holder,screen:world.items.get('screen')?.enabled??false,
       light:world.get('light').enabled,actors:actors.map(a=>({
-        id:a.id,name:a.name,style:a.style,pose:a.relax.pose,blending:a.relax.handoff.active,seat:a.seat,phone:a.phone?.mode,searching:!!a.search,contact:a.contact.phase,selfMotion:a.directorIK.active,mood:feeling(a.mind),energy:Math.round(a.mind.energy*100),
+        id:a.id,name:a.name,style:a.style,pose:a.relax.pose,mealReaction:a.mealReaction,blending:a.relax.handoff.active,seat:a.seat,phone:a.phone?.mode,searching:!!a.search,contact:a.contact.phase,selfMotion:a.directorIK.active,mood:feeling(a.mind),energy:Math.round(a.mind.energy*100),
         reason:a.mind.reason,position:a.vrm.scene.position.toArray(),yaw:a.rig.stance.state.yaw,
         player:a.entry?.visibility,seen:!!a.entry?.seen,sees:a.sees,
         peers:a.frame?.entities.filter(e=>e.id!==me.id&&e.seen).map(e=>world.actors.get(e.id).name)??[],

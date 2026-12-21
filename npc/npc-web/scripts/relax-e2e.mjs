@@ -39,6 +39,11 @@ try{
     await page.route('**/src/lounge/session.js*',async r=>{
       const response=await r.fetch();
       const source=(await response.text()).replace('home();',`home();
+        window.poseCamera=id=>{
+          const point=actors[id].vrm.scene.position.clone().setY(1.15);
+          stage.controls.target.copy(point);
+          stage.camera.position.copy(point).add(new T.Vector3(.29,.03,1.55));
+        };
         window.sideMeal=()=>{
           const head=actors[0].rig.getHeadWorld(new T.Vector3());
           stage.controls.target.copy(head).y-=.065;
@@ -56,6 +61,17 @@ try{
     await page.waitForFunction(()=>window.__lounge?.().actors[0].pose);
     await page.waitForTimeout(1700);
     await shot('relax');
+    for(const index of [0,1]){
+      await page.evaluate(i=>window.poseCamera(i),index);
+      await page.waitForTimeout(180);
+      await shot('pose'+index);
+    }
+    await page.getByLabel('小屿的性格').selectOption('直接');
+    await page.waitForTimeout(2100);
+    const pair=await state();
+    assert.ok(pair[0].pose&&pair[1].pose);
+    assert.notEqual(pair[0].pose,pair[1].pose);
+    await page.getByLabel('小屿的性格').selectOption('活泼');
     await page.waitForFunction(()=>__lounge().actors[1].phone==='scrolling');
     await shot('scroll');
     console.log((await state()).map(a=>[a.style,a.pose,a.phone]));
