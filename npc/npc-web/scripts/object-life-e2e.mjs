@@ -26,7 +26,8 @@ try{
     if(url.origin!==new URL(base).origin)return route.abort();
     if(!live&&url.pathname.startsWith('/__npc_llm/'))return route.fulfill({json:{ready:false}});
     if(req.method()!=='POST')return route.continue();
-    if(url.pathname!==(live?'/__npc_llm':'/synthetic')+'/chat/completions'||calls.length>=6)return route.abort();
+    const cap=process.argv.includes('--resume')?8:6;
+    if(url.pathname!==(live?'/__npc_llm':'/synthetic')+'/chat/completions'||calls.length>=cap)return route.abort();
     const {messages}=req.postDataJSON();
     calls.push(JSON.stringify(messages));
     if(live)console.log('Local model request',calls.length);
@@ -49,8 +50,8 @@ try{
   });
   const snapshot=()=>page.evaluate(()=>__lounge());
   const ready=async(kit='small')=>{
-    await page.goto(base+'lounge.html?scene=workshop&kit='+kit);
-    await page.waitForFunction(()=>window.__lounge?.().actors.every(a=>a.objects.length>=3));
+    await page.goto(base+'lounge.html'+(kit==='kitchen'?'':'?scene=workshop&kit='+kit));
+    await page.waitForFunction(k=>window.__lounge?.().actors.every(a=>k==='kitchen'||a.objects.length>=3),kit);
     assert.equal((await snapshot()).lifeEnabled,false);
     await page.click('#settings');
     if(live){
@@ -62,7 +63,10 @@ try{
     await page.waitForFunction(()=>__lounge().mode==='llm');
     await page.click('#close-media');
   };
-  if(process.argv.includes('--coop')){
+  if(process.argv.includes('--resume')){
+    const {checkResume}=await import('./resume-e2e.mjs');
+    await checkResume({page,ready,snapshot,calls,live});
+  }else if(process.argv.includes('--coop')){
     const {checkCoop}=await import('./coop-e2e.mjs');
     await checkCoop({page,ready,snapshot,calls,live});
   }else if(process.argv.includes('--tools')||process.argv.includes('--chain')){

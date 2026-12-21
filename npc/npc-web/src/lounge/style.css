@@ -127,3 +127,10 @@ body:has(#trial-options:not([hidden])) .hint{max-width:95%;overflow:hidden;text-
 .task-views button[aria-pressed=true]{background:#195a4c;color:white}
 #task-note{background:#ecf5f1;color:#195a4c;font-size:13px;border-radius:8px;padding:8px;margin-top:6px}
 #empty-cup:disabled{opacity:.5}
+#reminder{background:#fff5df;border:1px solid #ebd7ab;border-radius:12px;padding:10px;margin:8px 0;font-size:13px;color:#61411a}
+#reminder #resume-note{margin:6px 0;line-height:1.5}
+#recheck{color:#816339}
+#change-desk{margin-top:7px}
+#change-desk[hidden]{display:none}
+#delivery-option:not([hidden]){display:flex;align-items:center;gap:6px;margin:4px 0 8px;color:#235f57;font-size:13px;cursor:pointer}
+#pause-delivery{width:15px;height:15px;accent-color:#216c60;margin:0}

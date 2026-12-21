@@ -28,6 +28,7 @@ export function createInbox() {
   return {
     get path() { return session === null ? '/health' : '/events?after=' + after; },
     get pending() { return queue.length; },
+    get hasSpeech() { return queue.some(e=>e.line.text.trim()); },
     get missed() { return missed; },
     get skipped() { return skipped; },
     take() { return queue.shift(); },

@@ -2,17 +2,63 @@ import {priority,chooseCook,digest,saveNeeds} from './life.js';
 import {context,invitationReply} from './social.js';
 import {objectGoal,sameGoal} from './objectLife.js';
 import {fallbackPlan} from '../brain/index.js';
+import {anchor,bookmark,canResume,reconsider,resumeSolo} from './resume.js';
 import {cooperate} from './cooperation.js';
 
 // One scheduler for rest, the kitchen and the workshop. Session owns interruption.
 export function createDaily({actors,roster,kitchen,workshop,pair,media,perform,respondWithMotion,
-    now,pause,log,interrupt,refresh,available,begin,end}){
+    now,pause,log,interrupt,refresh,available,begin,end,moveFor}){
   let lifeEnabled=false,cooperation=null;
-  async function decide(a,signal,text,peerTurn,bodyContext){
+  const pending=new Map();
+  const first=()=>pending.values().next().value;
+  const retryDelay=9;
+  function resumeState(){
+    const b=first();
+    if(!b)return null;
+    return {id:b.actor,label:b.label,stage:b.stage,attempts:b.attempts,detail:b.detail,
+      seconds:b.due===null?null:Math.max(0,Math.ceil(b.due-now())),decisions:b.decisions};
+  }
+  function revisit(){
+    const b=first();
+    if(!b||planning)return;
+    b.due=now();nextLife=now();
+  }
+  function forget(b=first()){
+    if(!b||planning)return;
+    pending.delete(b.actor);
+    if(kitchen?.paused&&kitchen.actor.id===b.actor)kitchen.cancel();
+    const who=roster.find(x=>x.id===b.actor);
+    who.life.objectDelay=75;who.life.goal='已取消';who.life.cooldown=75;
+    if(b.goal?.kind==='help')cooperation=null;
+    log(null,who.name+' · 已取消'+b.label+'，保留现有物品状态。');
+  }
+  function pauseCooking(){
+    if(!kitchen?.suspend())return false;
+    const chef=kitchen.actor;
+    if(!pending.has(chef.id)){
+      const b=bookmark(chef,null);
+      b.stage=kitchen.snapshot().phase;
+      b.detail='暂停做饭，保留当前烹饪步骤';
+      b.due=now()+retryDelay;
+      pending.set(chef.id,b);
+      log(null,chef.name+' · '+b.detail);
+    }
+    return true;
+  }
+  function afterPlayer(){
+    for(const b of pending.values())if(b.due!==null)b.due=now()+retryDelay;
+  }
+  function heard(a,text){
+    if(!/取消(?:原来|之前|刚才)?(?:的)?任务|不用继续|别再(?:浇|做|开|拿)|放弃任务|别继续|^(?:取消|别做了)[。！!]*$/.test(text))return false;
+    const b=[...pending.values()].find(b=>b.actor===a.id||b.peer===a.id);
+    if(!b)return false;
+    forget(b);return true;
+  }
+  async function decide(a,signal,text,peerTurn,bodyContext,options){
     if(media.mode!=='llm')return {decision:'act',text};
-    const result=await media.think(a,'',{signal,stream:false,sceneContext:context(a),requestBudgetMs:15000,
+    const result=await media.think(a,'',{signal,stream:false,sceneContext:context(a),requestBudgetMs:pending.has(a.id)?24000:15000,
       peerTurn,bodyContext});
-    const reply=invitationReply(result);
+    const reply=invitationReply(result,options);
     if(result.failure||!result.validation?.ok||!result.execution?.decision)
       reply.failure=result.failure||'missing-decision';
     return reply;
@@ -26,6 +72,7 @@ export function createDaily({actors,roster,kitchen,workshop,pair,media,perform,r
   function lifeLabel(a){
     const l=a.life;
     if(!lifeEnabled)return '已暂停';
+    if(pending.has(a.id)&&planning!==a)return '记着 · '+pending.get(a.id).label;
     if(l.restSeat&&a.move?.seated)return '坐着恢复精力';
     if(l.objectDelay>0&&l.lastUse&&l.goal)return l.goal;
     const meal=priority(a,pair.carrying(a)),goal=objectGoal(a);
@@ -46,6 +93,7 @@ export function createDaily({actors,roster,kitchen,workshop,pair,media,perform,r
       if(!lifeEnabled)a.life.restSeat=null;
     }
     if(!lifeEnabled&&(planning||kitchen?.autonomous))interrupt();
+    if(lifeEnabled)afterPlayer();
   }
   function adjustNeed(id,key,value){
     const a=actors.find(b=>b.id===id);
@@ -61,7 +109,7 @@ export function createDaily({actors,roster,kitchen,workshop,pair,media,perform,r
   function updateLife(dt,t){
     if(!lifeEnabled||document.hidden||document.querySelector('dialog[open]'))return;
     for(const a of actors)digest(a,dt);
-    if(t<nextLife||kitchen?.actor||pair.active||!available()||document.getElementById('line').value.trim())return;
+    if(t<nextLife||kitchen?.actor&&!kitchen.paused||pair.active||!available()||document.getElementById('line').value.trim())return;
     nextLife=t+1;
     const rested=actors.find(a=>a.life.restSeat&&a.move.seated&&a.mind.energy>=.82&&!a.mind.boundary);
     if(rested){
@@ -69,24 +117,74 @@ export function createDaily({actors,roster,kitchen,workshop,pair,media,perform,r
       void rested.move.run('stand');
       return;
     }
-    const cook=kitchen&&chooseCook(actors,p=>pair.carrying(p));
+    for(const book of pending.values()){
+      if(book.due===null||t<book.due||kitchen?.paused&&book.actor!==kitchen.actor.id)continue;
+      const a=actors.find(x=>x.id===book.actor);
+      if(!a||book.peer&&!actors.some(x=>x.id===book.peer)){
+        book.due=null;book.detail='参与者不在场，先等一等';continue;
+      }
+      void planLife(a,book.goal,book);return;
+    }
+    // Give the interrupted turn its full quiet window before new work starts.
+    if(kitchen?.paused||[...pending.values()].some(b=>b.due!==null))return;
+    const free=actors.filter(x=>![...pending.values()].some(b=>b.actor===x.id||b.peer===x.id||b.goal?.kind==='help'));
+    const cook=kitchen&&chooseCook(free,p=>pair.carrying(p));
     let best=cook?priority(cook,false).score:0,chosen=cook,goal=null;
-    for(const resident of actors){
+    for(const resident of free){
       const candidate=objectGoal(resident);
+      if(candidate?.kind==='help'&&pending.size)continue;
       if(candidate&&candidate.score>best){best=candidate.score;chosen=resident;goal=candidate}
     }
     if(chosen)void planLife(chosen,goal);
   }
-  async function planLife(a,goal){
+  async function planLife(a,goal,previous){
+    const book=previous??bookmark(a,goal);
+    if(previous){book.attempts++;book.due=null;book.detail='重新观察周围';a.life.objectDelay=0}
     planning=a;a.task=true;
     const signal=begin();
     let acted=false,decision='act';
     a.life.steps=[];
     a.life.goal=a.status=goal?'考虑'+({help:'向同伴求助',irrigate:'浇花',inspect:'开盒检查',store:'收好物品',drink:'喝水',rest:'休息',tidy:'整理'})[goal.kind]:'考虑做饭';
+    const io={actors,signal,refresh,log,pair,decide,speak,pause,book,moveFor,
+      delivered(){
+        const once=document.getElementById('pause-delivery');
+        if(once?.checked){once.checked=false;interrupt()}
+      }};
     try{
+      if(previous){
+        if(goal?.kind==='rest'&&a.move?.seated){
+          a.life.restSeat=a.seat;acted=true;return;
+        }
+        if(!canResume(a,goal?.kind==='rest')){
+          book.detail='当前状态不适合继续，先休息';return;
+        }
+        if(!goal&&kitchen?.paused){
+          if(kitchen.actor!==a||a.life.hunger<25){book.detail='现在不适合继续做饭';return}
+          if(await reconsider(a,'从暂停的步骤继续做饭',io)&&canResume(a)&&!signal.aborted)
+            acted=kitchen.resume(a);
+          return;
+        }
+        a.handlingObjects=true;
+        const approach=book.approach;
+        if(approach){
+          const worker=actors.find(x=>x.id===approach.id);
+          if(!worker||!canResume(worker)||!(await pair.regroup(worker,approach.at,signal)).ok){
+            book.detail='暂时无法回到观察位置';return;
+          }
+          book.approach=null;
+        }
+        await pause(300);
+        if(signal.aborted)return;
+        refresh();
+        if(goal&&goal.kind!=='help'){
+          acted=await resumeSolo(a,io);
+          return;
+        }
+      }
       if(goal?.kind==='help'){
         cooperation={phase:'考虑求助',detail:goal.reason,decisions:[],legs:[],status:'pending'};
-        acted=await cooperate(a,goal,cooperation,{actors,signal,refresh,log,pair,decide,speak,pause});
+        acted=await cooperate(a,goal,cooperation,io);
+        if(previous)book.detail=cooperation.detail;
         decision=cooperation.decisions[0]?.decision??'decline';
         return;
       }
@@ -104,7 +202,8 @@ export function createDaily({actors,roster,kitchen,workshop,pair,media,perform,r
         if(!sameGoal(goal,objectGoal(a)))return;
       }
       a.life.goal=goal?goal.reason:'去厨房做饭';
-      acted=await respondWithMotion({a,plan,move:goal?null:'cook',autonomous:true,goal,
+      if(goal&&goal.kind!=='rest')anchor(book,a);
+      acted=await respondWithMotion({a,plan,book,move:goal?null:'cook',autonomous:true,goal,
         interaction:{source:'local',validation:{ok:true},execution:{decision,order:'before'}}},signal);
       if(goal){
         if(acted&&goal.kind==='tidy')a.mind.energy=Math.max(0,a.mind.energy-.07);
@@ -121,9 +220,24 @@ export function createDaily({actors,roster,kitchen,workshop,pair,media,perform,r
           signal.aborted?'已中断':decision==='act'?'暂未完成':'暂缓行动';
         a.status='';
       }else if(kitchen.actor!==a){a.life.goal='稍后再安排';a.life.cooldown=75;a.status=''}
-      a.task=false;planning=null;end();nextLife=now()+(goal?4:12);
+      if(acted&&book.unneeded)a.life.goal='现在不需要了';
+      if(signal.aborted&&!acted){
+        book.due=now()+retryDelay;
+        book.detail='已记住进度，等玩家说完再看现场';
+        pending.set(a.id,book);
+        log(null,a.name+' · 暂停'+book.label+'，保留任务进度。');
+      }else if(previous){
+        if(acted){
+          pending.delete(a.id);
+          log(null,a.name+' · 已处理之前的'+book.label+'任务。');
+        }else{
+          book.due=null;
+          log(null,a.name+' · '+book.detail);
+        }
+      }
+      a.handlingObjects=false;a.task=false;planning=null;end();nextLife=now()+(goal?4:12);
     }
   }
-  return {setLife,adjustNeed,lifeLabel,updateLife,delay(t){nextLife=t},
+  return {setLife,adjustNeed,revisit,forget,pauseCooking,afterPlayer,heard,resumeState,lifeLabel,updateLife,delay(t){nextLife=t},
     get enabled(){return lifeEnabled},get planning(){return planning},get cooperation(){return cooperation}};
 }

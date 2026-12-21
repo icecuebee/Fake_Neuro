@@ -21,13 +21,16 @@ export function remember(a,name,text){
 }
 // Only the scene controller can start a joint task. Never run model body targets here.
 export const tasting=text=>/(?:尝|试|吃)(?:一?小?口|一点点)/.test(text);
-export function invitationReply(result){
+export function invitationReply(result,{handoff=false}={}){
   const text=result.plan?.utterance?.text?.trim();
   const decision=result.execution?.decision;
   const uncertain={decision:'decline',text:'我先等等。'};
   if(result.source!=='llm'||result.failure||!result.validation?.ok||!text)return uncertain;
   // A full guest can explicitly agree to a taste. Never erase a direct refusal.
-  const consentText=decision==='act'&&tasting(text)?text.replace(/吃饱了?|饱了|不饿/g,''):text;
+  let consentText=decision==='act'&&tasting(text)?text.replace(/吃饱了?|饱了|不饿/g,''):text;
+  // Waiting for collection AFTER returning an item is not a condition on acting.
+  if(handoff&&decision==='act')
+    consentText=consentText.replace(/(放回(?:共用桌|桌上|原处)(?:上)?[，,]?)等你(?:过)?来收(?:回|走)?[。！!]?$/,'$1');
   const negative=/不(?:喝|整理|坐|动|拿|搬|太想|想|敢|能|行|愿|吃|接|来|去|用了|方便|可以|饿)|吃饱|饱了|吃不下|接不住|不了|算了|下次|先忙|先不|拒绝|别递|等会|等一下|再说|暂时不|如果|除非|再考虑|考虑考虑|等你|没办法|不尝|尝不了/.test(decisionText(consentText));
   if(decision==='ask'||(decision==='act'&&/[?？]/.test(text))){
     return {decision:'ask',text:/[?？]|吗|呢/.test(text)?text:'能先说具体一点吗？'};

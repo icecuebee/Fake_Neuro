@@ -72,6 +72,8 @@ export function compose(view,g,memory){
     return next?[step('pick_up',next.id,next.support)]:null;
   }
   const drink=g.kind==='drink',store=g.kind==='store';
+  if(store&&memory.placed&&!root.opened&&root.closed)return [];
+  if(store&&memory.placed&&root.opened&&can(root,'close'))return [step('close',root.id,root.support)];
   const container=drink?null:root;
   const source=option(view,o=>can(o,'refill'),memory);
   // A closed box authorizes inspection, never an assumption about its contents.
@@ -130,8 +132,13 @@ export async function pursue(a,g,io){
   a.handlingObjects=true;
   try{return await runPlan(a,g,io)}finally{a.handlingObjects=previous}
 }
-async function runPlan(a,g,{pair,signal,log,refresh}){
-  const l=a.life,memory={drank:false,looked:false,tried:new Set()};
+async function runPlan(a,g,{pair,signal,log,refresh,book}){
+  // Save only this actor's own skill attempts. A completed physical effect can
+  // precede the end of the return animation (and even an abort).
+  const key=[a.id,g.kind,g.item,g.from,g.to,g.plant,g.borrowed].join('/');
+  const l=a.life,memory=book?.skill?.key===key?book.skill:
+    {key,drank:false,looked:false,tried:new Set()};
+  if(book)book.skill=memory;
   l.steps=[];
   for(let i=0;i<16&&!signal.aborted;i++){
     refresh();
@@ -162,6 +169,8 @@ async function runPlan(a,g,{pair,signal,log,refresh}){
     log(null,a.name+' · '+l.goal);
     const r=await pair.handle(a,job,signal);
     l.steps.push({verb:job.verb,item:job.item,target:job.table,blocked:r.blocked,ok:r.ok,contact:r.contact,filled:r.filled,watered:r.watered,tilt:r.tilt,offset:r.offset,gap:r.gap});
+    if(r.watered)memory.watered=true;
+    if(job.verb==='put_down'&&r.contact)memory.placed=true;
     if(signal.aborted)return false;
     if(!r.ok){
       // Only confirmed negative feedback justifies trying another object.
@@ -170,7 +179,6 @@ async function runPlan(a,g,{pair,signal,log,refresh}){
       memory.tried.add(job.verb==='release'?job.item:job.table);
       continue;
     }
-    if(job.verb==='pour'&&r.watered)memory.watered=true;
     if(job.verb==='put_down')memory.placed=true;
     if(job.verb==='put_down'&&g.kind==='drink'&&!memory.drank){
       log(null,a.name+' · 没找到能用的水源，先放回空杯。');return false;

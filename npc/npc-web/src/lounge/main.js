@@ -38,6 +38,7 @@ async function start(){
       $('[data-focus="water"]').textContent='交接近景';
       $('[data-focus="box"]').textContent=kit==='garden'?'浇花近景':'开盒近景';
       $('#team').hidden=false;
+      $('#delivery-option').hidden=false;
     }
     $('#kit').onchange=e=>{params.set('kit',e.target.value);location.search=params;};
     $('#workshop').hidden=false;
@@ -114,8 +115,12 @@ async function start(){
   for(const picker of all('.trait'))picker.disabled=false;
   const pauseSocial=bindSocial(run,log);
   if(warm||lab){
-    $('#life-hint').textContent=(team?'开启自主生活。她们可以商量分工，也可以拒绝。蓝色桌垫是交接位置。':tools?'开启自主生活，看她们接水、用磁吸棒开盒。红灯表示尝试失败，切换故障会重置场景。':lab?$('#kit').value==='tasks'?'开启自主生活，观察最后一口水和盒内探索。青绿色桌垫是展示区。':'调高口渴或疲劳试试。青绿色桌垫是收纳区。':'还会根据饥饿、口渴和疲劳决定做饭、喝水或休息。')+'API 模式开启自主生活会产生费用。';
+    $('#life-hint').textContent=(team?'开启自主生活。按 Esc 或发言打断，稍后自动评估。也可勾选交接后暂停，再试着移杯或倒空。蓝色桌垫是交接位置。':tools?'开启自主生活，看她们接水、用磁吸棒开盒。红灯表示尝试失败，切换故障会重置场景。':lab?$('#kit').value==='tasks'?'开启自主生活，观察最后一口水和盒内探索。青绿色桌垫是展示区。':'调高口渴或疲劳试试。青绿色桌垫是收纳区。':'还会根据饥饿、口渴和疲劳决定做饭、喝水或休息。')+'API 模式开启自主生活会产生费用。';
     $('#life').hidden=$('#life-hint').hidden=false;
+    $('#revisit').onclick=()=>run.revisit();
+    $('#cancel-task').onclick=()=>run.forget();
+    $('#move-away').onclick=()=>run.place('left');
+    $('#move-right').onclick=()=>run.place('right');
     $('#life').onclick=()=>{run.setLife(!run.snapshot().lifeEnabled);show(run.snapshot())};
   }
   let shelfKey='';
@@ -123,7 +128,7 @@ async function start(){
     const a=state.actors.find(x=>x.id===$('#observer').value);
     if(!a)return;
     if(!$('#task-tools').hidden){
-      $('#empty-cup').disabled=state.busy||!['left','right','storage'].includes(state.holder);
+      $('#empty-cup').disabled=state.busy||!['left','right','storage','relay'].includes(state.holder);
       const current=state.actors.find(b=>b.id===state.planning);
       const note=current?current.name+' · '+(current.status||current.life.goal):
         state.lifeEnabled?state.actors.map(b=>b.name+' · '+b.life.goal).join('　'):'点击上方「自主生活关」开始';
@@ -293,6 +298,21 @@ async function start(){
     cast.title=cast.disabled?'当前回应结束后可调整人数':'留在本场景，选择在场的 NPC';
     $('#proposal').disabled=state.busy;
     $('#life').setAttribute('aria-pressed',state.lifeEnabled);
+    const saved=state.resume;
+    $('#reminder').hidden=!saved;
+    if(saved){
+      const name=state.actors.find(x=>x.id===saved.id)?.name??'离场角色';
+      $('#remembered').textContent=name+' · '+saved.label;
+      $('#recheck').textContent=state.planning?'评估与执行中':!state.lifeEnabled?'生活已暂停':state.busy?'等待交流结束':
+        saved.seconds===null?'等待再评估':saved.seconds?saved.seconds+' 秒后评估':'等待空闲';
+      const detail=state.cooperation?.status==='pending'?state.cooperation.detail:saved.detail;
+      if($('#resume-note').textContent!==detail)$('#resume-note').textContent=detail;
+      $('#revisit').disabled=state.busy||!state.lifeEnabled;
+      $('#cancel-task').disabled=state.busy;
+      $('#change-desk').hidden=!team||state.busy||!['relay','left','right'].includes(state.holder);
+      $('#move-away').disabled=state.holder==='left';
+      $('#move-right').disabled=state.holder==='right';
+    }
     $('#life').textContent=state.lifeEnabled?'自主生活开':'自主生活关';
     $('#interrupt').hidden=(!state.busy&&!state.cooking?.actor)||state.social;
     $('#screen').textContent=state.screen?'收起屏风':'展开屏风';

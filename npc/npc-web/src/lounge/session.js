@@ -261,7 +261,7 @@ export async function createSession(stage,world,log){
   // Runs only from an idle, visible room. Claim the same turn as manual commands
   // before awaiting a model so two residents cannot reserve the same stove.
   const daily=createDaily({actors,roster,kitchen,workshop:world.decor==='workshop',pair,media,
-    perform,respondWithMotion,now,pause,log,interrupt,refresh(){sync();perceive(now())},
+    perform,respondWithMotion,now,pause,log,interrupt,moveFor,refresh(){sync();perceive(now())},
     available:()=>available(),begin(){busy=true;turns.open();return turns.signal},end(){busy=false}});
   const {lifeLabel,updateLife,setLife,adjustNeed}=daily;
   function update(dt){
@@ -472,7 +472,7 @@ export async function createSession(stage,world,log){
     const input=raw?.trim()??'';
     // A new player turn supersedes a spontaneous plan. Wait for the exact
     // turn to unwind before opening the next one, including its grip cleanup.
-    if(daily.planning&&input){
+    if(daily.planning&&(input||cupAction||actions.length)){
       interrupt();
       while(daily.planning)await pause(24);
     }
@@ -522,9 +522,26 @@ export async function createSession(stage,world,log){
       body.markSpeaking(ms/1000);
       sync();perceive(now());
       const listeners=actors.filter(a=>a.entry?.heard&&(to==='all'||to===a.id));
+      if(listeners.some(listener=>daily.heard(listener,text))){
+        line=null;return;
+      }
       if(kitchen?.actor){
         if(listeners.includes(kitchen.actor)&&/停下|别做|取消|别炒/.test(text)){
-          kitchen.cancel();log(null,'做菜已停止。');return;
+          if(kitchen.paused)daily.forget();else kitchen.cancel();
+          log(null,'做菜已停止。');line=null;return;
+        }
+        if(listeners.includes(kitchen.actor)&&!cookingRequest(text)&&daily.pauseCooking()){
+          const chef=kitchen.actor;
+          remember(chef,'玩家',input);
+          const plan=fallbackPlan(1);
+          plan.utterance.text='嗯，我先停一下，听你说。';
+          if(media.mode==='llm'){
+            const r=await media.think(chef,text,{signal,stream:false,sceneContext:context(chef),requestBudgetMs:15000,
+              bodyContext:'做饭暂停中，双手忙，只对玩家说一句短回应。不要宣称已完成，utterance.body 给 []。'});
+            if(r.source==='llm'&&r.validation?.ok&&r.plan?.utterance?.text)plan.utterance.text=r.plan.utterance.text;
+          }
+          if(!signal.aborted)await perform({a:chef,plan},signal);
+          if(signal.aborted||listeners.length===1)return;
         }
         if(cookingRequest(text)||listeners.length===1&&listeners[0]===kitchen.actor){
           log(null,kitchen.actor.name+'正在忙着做菜。');return;
@@ -596,7 +613,7 @@ export async function createSession(stage,world,log){
         if(answer.contact)physical=true;
         await respondWithMotion(answer,signal);
       }
-    }finally{for(const a of roster){a.task=false;a.called=false}busy=false;imitating=false;line=null;}
+    }finally{daily.afterPlayer();for(const a of roster){a.task=false;a.called=false}busy=false;imitating=false;line=null;}
   }
   let imitating=false;
   const available=()=>!busy&&!document.hidden&&!media.playing&&!playerGesture.playing&&
@@ -607,14 +624,14 @@ export async function createSession(stage,world,log){
     return new Map(actors.map(a=>[a.id,a.observer.vision({pipeline:a.pipeline,frame:a.frame,
       avatar:playerAvatar,now:t,...scope})]).filter(([,v])=>v));
   }
-  async function respondWithMotion({a,plan,interaction:r,move,contact,self,job,goal,text:request,autonomous=false},signal){
+  async function respondWithMotion({a,plan,interaction:r,move,contact,self,job,goal,book,text:request,autonomous=false},signal){
     const current=()=>!signal.aborted&&actors.includes(a);
     const say=(text,onSound)=>perform({a,plan:{...plan,body:[],timeline:[],utterance:{...plan.utterance,text}}},signal,onSound);
     const outcome=await runInteraction({actor:a.id,target:me.id,signal,current,
       execution:r.execution,body:r.body,text:plan.utterance.text,source:r.source,
       valid:r.validation?.ok&&!r.failure,say,controller:{
         async execute(data,reply){
-          if(goal)return useObject(a,goal,{pair,signal,log,moveFor,refresh(){sync();perceive(now())}});
+          if(goal)return useObject(a,goal,{pair,signal,log,moveFor,book,refresh(){sync();perceive(now())}});
           if(job){
             sync();perceive(now());
             const verified=resolveObject(a.objects,objectCommand(request));
@@ -694,7 +711,7 @@ export async function createSession(stage,world,log){
   }
   function interrupt(){
     nav?.cancel();
-    kitchen?.cancel();
+    if(!daily.pauseCooking())kitchen?.cancel();
     if(!busy)return;
     turns.invalidate();
     media.cancel();
@@ -775,7 +792,7 @@ export async function createSession(stage,world,log){
     log(null,'已设置空杯，调高角色的口渴值可以观察她寻找水源。');
   }
   function snapshot(){
-    return {busy,lifeEnabled:daily.enabled,planning:daily.planning?.id,cooperation:daily.cooperation,cooking:kitchen?.snapshot(),navigation:nav?.snapshot(),pair:pair.snapshot(),live:live(),mode:media.mode,voice:media.playing,social:!!meeting,models:actors.length+1,holder:world.get('cup').holder,screen:world.items.get('screen')?.enabled??false,
+    return {busy,lifeEnabled:daily.enabled,planning:daily.planning?.id,cooperation:daily.cooperation,resume:daily.resumeState(),cooking:kitchen?.snapshot(),navigation:nav?.snapshot(),pair:pair.snapshot(),live:live(),mode:media.mode,voice:media.playing,social:!!meeting,models:actors.length+1,holder:world.get('cup').holder,screen:world.items.get('screen')?.enabled??false,
       light:world.get('light').enabled,actors:actors.map(a=>({
         life:{hunger:Math.round(a.life.hunger),bites:a.life.bites,thirst:Math.round(a.life.thirst),
           steps:a.life.steps,sips:a.life.sips,lipGap:a.life.lipGap,lastUse:a.life.lastUse,goal:
@@ -801,10 +818,13 @@ export async function createSession(stage,world,log){
       draw(a.id,point.project(stage.camera),a.speaking,line?.id===a.id?line:null);
     }
   }
-  if(joint)connectPlayer({demo:false,onPending:stop,tracking:live,sample:()=>{const m=visions();return m.size?m:null;},
+  if(joint)connectPlayer({demo:false,onPending(hasSpeech){
+      if(daily.planning&&hasSpeech&&!turns.signal.aborted)interrupt();
+      else stop();
+    },tracking:live,sample:()=>{const m=visions();return m.size?m:null;},
     ready:()=>available()&&!document.getElementById('line').value.trim()&&!document.querySelector('dialog[open]'),
     responding:()=>busy||media.playing,mode:()=>media.mode,play:receive});
-  return {emptyCup,setLife,adjustNeed,adjustHunger:(id,n)=>adjustNeed(id,'hunger',n),profile:(id,style)=>setProfile(roster.find(a=>a.id===id),style),update,say,place,toggle,home,setRoster,snapshot,labels,available,converse,stop,interrupt,hasPeer:()=>actors.length>1,social:()=>!!meeting,wave(){
+  return {emptyCup,setLife,adjustNeed,revisit:daily.revisit,forget:()=>daily.forget(),adjustHunger:(id,n)=>adjustNeed(id,'hunger',n),profile:(id,style)=>setProfile(roster.find(a=>a.id===id),style),update,say,place,toggle,home,setRoster,snapshot,labels,available,converse,stop,interrupt,hasPeer:()=>actors.length>1,social:()=>!!meeting,wave(){
     if(meeting)stop();
     if(live())return log(null,'正在跟踪真人，请直接向摄像头挥手。');
     if(world.get('cup').holder===me.id)return log(null,'请先把杯子放回桌上。');

@@ -66,7 +66,7 @@ export function sameGoal(x,y){
   return !!x&&!!y&&['kind','item','from','to','chain','need','plant','relay','supply'].every(k=>x[k]===y[k]);
 }
 
-export async function useObject(a,goal,{pair,refresh,moveFor,signal,log}){
+export async function useObject(a,goal,{pair,refresh,moveFor,signal,log,book}){
   const l=a.life;
   refresh();
   if(signal.aborted||!sameGoal(goal,objectGoal(a))){
@@ -75,7 +75,7 @@ export async function useObject(a,goal,{pair,refresh,moveFor,signal,log}){
   }
   const {item,from,to,kind}=goal;
   if(goal.chain||['inspect','store','irrigate'].includes(kind))
-    return pursue(a,goal,{pair,refresh,signal,log});
+    return pursue(a,goal,{pair,refresh,signal,log,book});
   if(kind==='rest'){
     l.goal='走去休息';
     const result=await moveFor(a,'sit','',signal,item);
@@ -85,7 +85,7 @@ export async function useObject(a,goal,{pair,refresh,moveFor,signal,log}){
   }
   l.goal=kind==='drink'?'取杯喝水':'整理桌面';
   const pick=await pair.handle(a,{verb:'pick_up',item,table:from,
-    sip:kind==='drink'?gap=>{sip(a,gap);log(null,a.name+' · 喝了一口水。')}:undefined},signal);
+    sip:kind==='drink'?gap=>{sip(a,gap);if(book)book.drank=true;log(null,a.name+' · 喝了一口水。')}:undefined},signal);
   if(signal.aborted||!pick.ok)return false;
   // A freshly seen free support is required even for returning to the old desk.
   refresh();

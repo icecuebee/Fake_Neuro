@@ -45,7 +45,7 @@ export function createPair({actors,world,nodes,body,log}){
       a.settleFacing=!ok;
       a.status='';
     }
-    last={...j.record,ok,reason,holder:(j.object??item).holder};
+    last={...j.record,ok,reason,holder:j.kind==='regroup'?undefined:(j.object??item).holder};
     log(null,reason);
     j.resolve(last);
   }
@@ -116,6 +116,17 @@ export function createPair({actors,world,nodes,body,log}){
       signal.addEventListener('abort',task.cancel,{once:true});
     });
   }
+  // Finish the interrupted approach in reverse, using the same obstacle and
+  // player checks as a normal walk. No item coordinates or state changes.
+  function regroup(a,back,signal){
+    if(task||signal.aborted||a.move?.seated||a.move?.crouched)return Promise.resolve({ok:false});
+    if(pos(a).distanceTo(back)<.045)return Promise.resolve({ok:true});
+    return new Promise(resolve=>{
+      task={a,kind:'regroup',back,signal,resolve,steps:[{phase:'退回观察位置',timeout:10}],
+        record:{kind:'regroup',initiator:a.id},cancel:()=>finish(false,'重新观察已中断。')};
+      signal.addEventListener('abort',task.cancel,{once:true});
+    });
+  }
   const routes=new WeakMap();
   function walk(a,to,yaw,dt){
     const peer=actors.find(b=>b!==a);
@@ -156,6 +167,10 @@ export function createPair({actors,world,nodes,body,log}){
     j.time+=dt;
     if(j.time>timeout)return finish(false,phase+'时受阻或没能握稳，已停下。');
     if(actors.some(x=>pos(x).distanceTo(body.pos)<.41))return finish(false,'玩家进入接触区域，先停一下。');
+    if(kind==='regroup'){
+      if(walk(a,j.back,0,dt))finish(true,a.name+' · 重新看一下周围。');
+      return;
+    }
     if(giving&&item.holder!==(record.contact?b.id:record.picked?a.id:j.origin))
       return finish(false,'杯子已被移动，取消递杯。');
     const {object}=j;
@@ -366,6 +381,6 @@ export function createPair({actors,world,nodes,body,log}){
       }
     }
   }
-  return {tick,run,handle,carrying,
+  return {tick,run,handle,regroup,carrying,
     sipping:a=>task?.a===a&&task.phase==='喝水'&&task.time>.88,get active(){return !!task;},snapshot:()=>task?.record??last};
 }

@@ -78,7 +78,7 @@ export function connectPlayer({ demo, ready, play, mode, responding, onPending, 
         received=completed='';
       }
       inbox.ingest(data);
-      if(inbox.pending)onPending?.();
+      if(inbox.pending)onPending?.(inbox.hasSpeech);
       for(const e of data.events??[])if(e.oneShot)received=e.session+'/'+e.id;
       online=true;
       void dispatch();

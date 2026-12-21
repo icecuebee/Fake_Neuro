@@ -63,7 +63,14 @@
   <aside>
     <section>
       <div class="life-head"><h2>角色视角</h2><button id="life" hidden aria-pressed="false">自主生活关</button></div>
+      <label id="delivery-option" hidden><input type="checkbox" id="pause-delivery"> 下次交接后暂停一次</label>
       <div id="cards"></div>
+      <section id="reminder" hidden>
+        <div class="life-head"><b id="remembered"></b><span id="recheck"></span></div>
+        <p id="resume-note" aria-live="polite"></p>
+        <div class="row"><button id="revisit">现在评估</button><button id="cancel-task">取消任务</button></div>
+        <div class="row" id="change-desk" hidden>移动桌上杯子<button id="move-away">移到左桌</button><button id="move-right">移到右桌</button></div>
+      </section>
       <p id="life-hint" hidden>拖动饥饿值，越高越饿。开启后可主动做饭，API 模式会产生费用。</p>
     </section>
     <section id="workshop" hidden>

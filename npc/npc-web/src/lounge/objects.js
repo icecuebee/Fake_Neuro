@@ -41,7 +41,7 @@ export function perceivedItems(visible,world){
     if(o.toolFor&&!o.failed&&v.holder==='npc'&&o.skills.includes('release'))possible.push('release');
     return {...v,name:o.name,purpose:o.purpose,possible,support,hands:o.prop?.hands,
       use:o.use,relay:o.relay,dry:o.dry,toolFor:o.toolFor,requires:o.requires,latched:o.latched,failed:o.failed,priority:o.priority,receives:o.receives,servings:o.servings,capacity:o.capacity,refillable:o.refillable,
-      container:!!o.container,accepts:o.lid===1?o.container:undefined,opened:o.container?o.lid===1:undefined,skills:o.skills};
+      container:!!o.container,closed:o.container?o.lid===0:undefined,accepts:o.lid===1?o.container:undefined,opened:o.container?o.lid===1:undefined,skills:o.skills};
   });
 }
 export function descriptions(objects){
