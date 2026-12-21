@@ -10,19 +10,19 @@ export function readEnvironment({objects,eye,forward,occluded,palmSeen,shoulder,
   const visible = [];
   for (const o of objects) {
     const {id,type,holder,point}=o;
-    if(type==='chair'&&point){
+    if((type==='chair'||type==='table')&&point){
       const {h,v}=angleOf({eye,forward},point);
       if(Math.abs(h)<=55 && v>=-DEFAULTS.fovHalfVDown && v<=DEFAULTS.fovHalfVUp &&
           point.distanceTo(eye)<=DEFAULTS.maxDist && !occluded(eye,point))
-        visible.push({id,type,name:'椅子',holder,position:xyz(point),occupied:o.occupied,
+        visible.push(type==='table'?{id,type,name:'桌子',holder,position:xyz(point),possible:['support']}:{id,type,name:'椅子',holder,position:xyz(point),occupied:o.occupied,
           possible:o.occupied?[]:['sit'],range:'outside_arm'});
       continue;
     }
-    if (!Object.hasOwn(PROPS,type) || !point || !['player','npc','stand','free'].includes(holder)) continue;
+    if (!Object.hasOwn(PROPS,type) || !point || !['player','npc','stand','free','peer'].includes(holder)) continue;
     if (holder !== 'npc') {
       const {h,v}=angleOf({eye,forward},point);
       // 听到杯子的位置提示时，可以在余光内定位台座，仍需通过距离、视野和遮挡检查。
-      const halfH=locateCup && type==='cup' && holder==='stand' ? DEFAULTS.fovHalfH : DEFAULTS.fovealHalfH;
+      const halfH=(o.inspect||locateCup && type==='cup') && holder==='stand' ? DEFAULTS.fovHalfH : DEFAULTS.fovealHalfH;
       if ((holder==='player' && !palmSeen) || Math.abs(h)>halfH ||
           v < -DEFAULTS.fovHalfVDown || v > DEFAULTS.fovHalfVUp ||
           point.distanceTo(eye)>DEFAULTS.maxDist || occluded(eye,point)) continue;
@@ -30,7 +30,7 @@ export function readEnvironment({objects,eye,forward,occluded,palmSeen,shoulder,
     const gap=shoulder ? shoulder.distanceTo(point) : null;
     const range=holder==='npc'?'held':gap==null || !armLength?'unknown':
       gap<=armLength?'within_arm':'outside_arm';
-    const possible=holder==='free'?['track']:holder==='stand'?['pick_up']:holder==='npc'?['give','put_down']:['receive'];
+    const possible=holder==='peer'?[]:holder==='free'?['track']:holder==='stand'?['pick_up']:holder==='npc'?['give','put_down']:['receive'];
     visible.push({id,type,name:PROPS[type].name,holder,position:xyz(point),range,possible});
   }
   return {objects:visible};

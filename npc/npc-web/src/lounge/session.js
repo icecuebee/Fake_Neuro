@@ -1,3 +1,4 @@
+import {senseTargets,perceivedItems,requestObject,resolveObject,descriptions} from './objects.js';
 import {initialProfile,relaxedStance,setProfile} from './temperament.js';
 import {createKitchen,cookingRequest} from './cooking.js';
 import {playerNavigation} from './player-navigation.js';
@@ -105,7 +106,7 @@ export async function createSession(stage,world,log){
         const seat=place&&(!world.owner(place)||world.owner(place)===guest.id)?place:null;
         const answer=fallbackPlan(1);
         let accept=!!seat&&!pair.carrying(guest);
-        answer.utterance.text=accept?guest.profile.accept:seat?'我手里还拿着杯子，先不吃啦。':'没空座了，你们先吃吧。';
+        answer.utterance.text=accept?guest.profile.accept:seat?'我手里还拿着东西，先不吃啦。':'没空座了，你们先吃吧。';
         let asked=false;
         if(accept&&kitchen.autonomous&&(guest.mind.boundary||guest.mind.rest>0||guest.mind.energy<.25)){
           accept=false;answer.utterance.text='我想先休息一下，你先吃吧。';
@@ -189,7 +190,7 @@ export async function createSession(stage,world,log){
     });
   }
   for(const a of actors)a.standingHeight=a.rig.getHeadWorld(new T.Vector3()).y;
-  const props=[...world.items.values()].filter(o=>['chair','cup'].includes(o.type));
+  const props=[...world.items.values()].filter(o=>o.skills);
   function perceive(time){
     const entities=[body.entity(),...actors.map(b=>({id:b.id,kind:'npc',pos:b.vrm.scene.position,
       height:b.rig.getHeadWorld(new T.Vector3()).y/.85,speaking:b.speaking}))];
@@ -202,20 +203,16 @@ export async function createSession(stage,world,log){
       const hand=peer?.seen&&peer.visibleBones.includes('rightHand')&&other.rig.readPalm('right');
       if(hand&&hand.point.y>other.rig.getHeadWorld(new T.Vector3()).y-.16&&
           !occluder.query(self.eye,hand.point))a.raisedUntil=time+4;
-      const objects=props.filter(o=>o.enabled).map(o=>{
-        const node=nodes.get(o.id);
-        return o.type==='chair'?{id:o.id,type:o.type,holder:'free',occupied:!!world.owner(o.id),
-          point:node.localToWorld(new T.Vector3(0,.805,.21))}:
-          {id:o.id,type:o.type,holder:o.holder===a.id?'npc':o.holder===me.id?'player':'stand',point:node.position.clone()};
-      });
-      a.objects=readEnvironment({...self,objects,occluded:(p,q)=>occluder.query(p,q),
+      const objects=senseTargets(props,nodes,world,a,me,peer);
+      a.objects=perceivedItems(readEnvironment({...self,objects,occluded:(p,q)=>occluder.query(p,q),
         palmSeen:entry?.seen&&entry.visibility==='clear'&&entry.visibleBones?.includes('rightHand'),
-        locateCup:true}).objects;
+        locateCup:true}).objects,world);
       a.sees=a.objects.some(o=>o.id==='cup');
       if(a.sees){
         const holder=world.get('cup').holder;
+        const cup=a.objects.find(o=>o.id==='cup');
         a.notebook.see('cup',holder===me.id?'你手里':world.actors.has(holder)?
-          world.actors.get(holder).name+'手里':world.get(holder).name+'上');
+          world.actors.get(holder).name+'手里':cup.support?world.get(cup.support).name+'上':'视野里');
       }
     }
   }
@@ -374,7 +371,7 @@ export async function createSession(stage,world,log){
     const a=actors.find(actor=>actor.id===id);
     if(!a)return;
     if(busy||pair.active||kitchen?.actor===a){log(null,'正在互动，等本轮结束后再选座位。');return}
-    if(pair.carrying(a)){log(null,'请先把杯子放到桌上。');return}
+    if(pair.carrying(a)){log(null,'请先把手里的东西放到桌上。');return}
     if(world.owner(seat)&&world.owner(seat)!==id){log(null,'这个位置已经有人了。');return}
     busy=true;a.task=true;turns.open();
     const signal=turns.signal;
@@ -414,11 +411,36 @@ export async function createSession(stage,world,log){
     }
     return {a,plan,interaction:result,move,contact,self,text};
   }
+  const objectCommand=text=>{
+    const request=requestObject(text);
+    return request&&props.some(o=>o.prop&&[o.name,'水杯','杯子','盒','盒子'].includes(request.name))?request:null;
+  };
   async function reply(a,text,view,signal){
     const plan=fallbackPlan(1);
     const recalled=a.phone?.feed.answer(text);
     if(recalled){
       plan.utterance.text=recalled;
+      return {a,plan};
+    }
+    const request=objectCommand(text);
+    if(request){
+      const job=resolveObject(a.objects,request);
+      if(!job||a.move?.seated||a.move?.crouched||a.mind.boundary){
+        plan.utterance.text=a.mind.boundary?'我想先歇歇。':a.move?.seated||a.move?.crouched?'我得先站起来。':
+          '我现在没法确认能这样拿放。请检查视线、空手和桌面。';
+        return {a,plan};
+      }
+      plan.utterance.text=job.verb==='pick_up'?'我来拿。':'好，我放回桌上。';
+      const r=media.mode==='llm'?await media.think(a,text,{signal,stream:false,requestBudgetMs:15000,
+        sceneContext:context(a),isCurrent:()=>!signal.aborted,
+        bodyContext:'在当前可见物品中决定是否执行请求，必须填写 utterance.execution.decision（act、ask 或 decline）。由场景负责拿放，别提前说完成。'}):
+        {plan,source:'mock',validation:{ok:true},execution:{decision:'act',order:'before'}};
+      if(r.execution?.decision!=='act'||!r.validation?.ok||r.failure)
+        return {a,plan:{...r.plan,timeline:[],body:[]}};
+      return {a,plan:r.plan,interaction:r,job,text};
+    }
+    if(/^(你能看到什么物品|有哪些可用物品|你能用什么)[？?]?$/.test(text)){
+      plan.utterance.text=descriptions(a.objects)||'我还没看到可用的物品。';
       return {a,plan};
     }
     const kind=kitchen&&cookingRequest(text)?'cook':a.move?.intent(text);
@@ -429,7 +451,7 @@ export async function createSession(stage,world,log){
     }else if(/^(继续|继续聊|可以继续了|放松点)[！!。]*$/.test(text)){
       react(a.mind,'invite');plan.utterance.text='好，我们继续吧。';
     }else if(kind&&pair.carrying(a)){
-      plan.utterance.text='手里有杯子，先放回桌上再动吧。';
+      plan.utterance.text='手里有'+world.held(a.id).name+'，先放回桌上再动吧。';
     }else if(kind==='cook'&&media.mode==='mock'){
       plan.utterance.text=a.profile.cook;
       return motionAnswer(a,text,{plan,source:'mock',validation:{ok:true}},kind);
@@ -565,18 +587,23 @@ export async function createSession(stage,world,log){
       }
       // A request addressed to everyone must not send two bodies into one spot.
       for(const a of listeners)a.contact.begin(text);
+      const propRequest=objectCommand(text);
+      if(propRequest&&listeners.length>1){
+        const chosen=listeners.find(a=>resolveObject(a.objects,propRequest))??listeners[0];
+        listeners.splice(0,listeners.length,chosen);
+      }
       const candidates=listeners.filter(a=>a.contact.relevant());
       if(candidates.length>1){
         const chosen=candidates.find(a=>a.canTarget()&&!pair.carrying(a))??candidates[0];
         listeners.splice(0,listeners.length,chosen);
       }
       for(const a of listeners){
-        a.task=kitchen&&cookingRequest(text)||a.contact.relevant()||!!a.directorIK.local(text).length||!!a.move?.intent(text)||/拿|递|给我|挥手|跳舞|鼓掌|指一下/.test(text);
+        a.task=!!propRequest||kitchen&&cookingRequest(text)||a.contact.relevant()||!!a.directorIK.local(text).length||!!a.move?.intent(text)||/拿|递|给我|挥手|跳舞|鼓掌|指一下/.test(text);
         if(!a.task)continue;
         if(kitchen?.guest===a)kitchen.endMeal();
         while(a.phone&&a.phone.mode!=='pocket'&&!signal.aborted)await pause(30);
         if(signal.aborted)return;
-        if(!a.canTarget()&&a.contact.relevant()&&!pair.carrying(a)){
+        if(!propRequest&&!a.canTarget()&&a.contact.relevant()&&!pair.carrying(a)){
           await speaking;
           if(a.move?.seated||a.move?.crouched)await a.move.run('stand');
           if(signal.aborted)return;
@@ -611,13 +638,21 @@ export async function createSession(stage,world,log){
     return new Map(actors.map(a=>[a.id,a.observer.vision({pipeline:a.pipeline,frame:a.frame,
       avatar:playerAvatar,now:t,...scope})]).filter(([,v])=>v));
   }
-  async function respondWithMotion({a,plan,interaction:r,move,contact,self,text:request,autonomous=false},signal){
+  async function respondWithMotion({a,plan,interaction:r,move,contact,self,job,text:request,autonomous=false},signal){
     const current=()=>!signal.aborted&&actors.includes(a);
     const say=(text,onSound)=>perform({a,plan:{...plan,body:[],timeline:[],utterance:{...plan.utterance,text}}},signal,onSound);
     const outcome=await runInteraction({actor:a.id,target:me.id,signal,current,
       execution:r.execution,body:r.body,text:plan.utterance.text,source:r.source,
       valid:r.validation?.ok&&!r.failure,say,controller:{
         async execute(data,reply){
+          if(job){
+            sync();perceive(now());
+            const verified=resolveObject(a.objects,objectCommand(request));
+            if(!verified||verified.item!==job.item||verified.table!==job.table){
+              log(null,'视线或物品状态已改变，暂停拿放。');return false;
+            }
+            return (await pair.handle(a,job,signal)).ok;
+          }
           if(pair.carrying(a)||pair.active)return false;
           if(move==='cook'){
             if(a.move.seated||a.move.crouched)await a.move.run('stand');
@@ -699,7 +734,8 @@ export async function createSession(stage,world,log){
     if(live()&&holder===me.id){
       log(null,'真人跟踪期间保留手臂控制，请将杯子放在桌面。');return;
     }
-    const owner=actors.find(pair.carrying);
+    const owner=actors.find(a=>world.get('cup').holder===a.id);
+    if(pair.active&&!meeting)return;
     if(pair.active)stop();
     if(!world.place('cup',holder))return;
     delete world.get('cup').gripRole;
@@ -723,6 +759,10 @@ export async function createSession(stage,world,log){
       stop();
       while(meeting)await pause(24);
       if(busy)return false;
+    }
+    if(actors.some(a=>!next.includes(a)&&pair.carrying(a)&&
+      (world.held(a.id).id!=='cup'||world.held(a.vrm.scene.position.x<0?'left':'right')))){
+      log(null,'请先放下手中的物品再离场。');return false;
     }
     for(const a of actors){
       if(next.includes(a))continue;
@@ -766,7 +806,7 @@ export async function createSession(stage,world,log){
         reason:a.mind.reason,position:a.vrm.scene.position.toArray(),yaw:a.rig.stance.state.yaw,
         player:a.entry?.visibility,seen:!!a.entry?.seen,sees:a.sees,
         peers:a.frame?.entities.filter(e=>e.id!==me.id&&e.seen).map(e=>world.actors.get(e.id).name)??[],
-        fact:a.notebook.recall('cup'),speaking:a.speaking,observed:a.observed,
+        objects:a.objects,held:world.held(a.id)?.name,fact:a.notebook.recall('cup'),speaking:a.speaking,observed:a.observed,
         status:a.status,phase:a.move?.phase,seated:a.move?.seated,crouched:a.move?.crouched,
         owner:world.owner(a.seat)
       }))};

@@ -1,5 +1,9 @@
+import {Vector3} from 'three';
+import {bindProfile} from '../play/objectCatalog.js';
+import {describeProp} from '../play/grasp.js';
 // One authoritative record per object. Only perception adapters see transforms.
 // Scene definitions contain data only; controllers own the rendered meshes.
+export const supportPoint=(item,table)=>new Vector3(table.x,(table.y??0)+table.height+item.prop.height/2+.009,table.z);
 export function variant(base,patch){
   const merge=(rows,changes={})=>{
     for(const id of Object.keys(changes)){
@@ -20,7 +24,14 @@ export function createWorld(spec) {
     map.set(record.id, {...record});
   }
   for (const actor of spec.actors) register(actor,actors);
-  for (const item of spec.objects) register({...item,enabled:item.enabled??true},items);
+  for(const item of spec.objects){
+    const o=bindProfile({...item,enabled:item.enabled??true});
+    if(o.type==='cup'||o.type==='box'){
+      o.prop=describeProp(o.type,o.scale??1,'player','right',o.dimensions);
+      if(!o.prop)throw Error('无效的抓握档案 '+o.id);
+    }
+    register(o,items);
+  }
   const get=id=>{
     const item=items.get(id);
     if(!item) throw Error('未知物件 '+id);
@@ -45,7 +56,8 @@ export function createWorld(spec) {
   }
   function place(id,target){
     const r=get(id), dest=items.get(target);
-    if(!r.actions.includes('move'))return false;
+    if(!r.enabled||!r.actions.includes('move'))return false;
+    if(dest&&r.prop&&(r.prop.width>dest.size?.[0]||r.prop.depth>dest.size?.[1]))return false;
     if(!actors.has(target) && !(dest?.enabled && dest.actions.includes('support')))return false;
     if([...items.values()].some(v=>v!==r&&v.holder===target))return false;
     r.holder=target;
@@ -68,7 +80,8 @@ export function createWorld(spec) {
     }
     return false;
   }
-  return {decor:spec.decor,actors,items,get,reserve,release,owner:id=>claims.get(id),switchItem,place,blocked};
+  const held=id=>[...items.values()].find(o=>o.holder===id);
+  return {decor:spec.decor,actors,items,held,get,reserve,release,owner:id=>claims.get(id),switchItem,place,blocked};
 }
 
 export {createNotebook} from '../brain/experience.js';

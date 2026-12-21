@@ -109,3 +109,10 @@ h2{font-size:16px;margin-bottom:12px;letter-spacing:.06em}
 #seat-actor{padding:4px 5px;max-width:84px}
 
 .card div{flex-wrap:wrap;gap:5px}.card .trait{font:inherit;font-size:13px;color:var(--ink);border:1px solid currentColor;background:white;border-radius:7px;padding:3px 5px;cursor:pointer}
+#workshop h2,#shelf>div{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#workshop select,#workshop button{padding:5px 9px;font-size:13px}
+#shelf{font-size:13px;color:#455952;display:grid;gap:4px;margin-top:8px}
+#shelf>div{min-height:26px}
+#shelf button{background:#e2efe6;color:#205747}
+#shelf button:enabled:hover{background:#c6e5d4}
+#shelf span{cursor:help}

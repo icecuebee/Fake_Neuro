@@ -1,0 +1,18 @@
+{
+  "name":"物品工坊",
+  "decor":"workshop",
+  "objects":{
+    "west":{"x":-2.07,"z":1.17,"yaw":0},
+    "east":{"x":2.07,"z":1.17,"yaw":0},
+    "cup":{"name":"陶瓷杯","scale":1.15}
+  },
+  "extras":[
+    {"id":"parcel","type":"box","name":"收纳盒","holder":"right","x":0,"z":0}
+  ],
+  "compact":{
+    "cup":{"name":"小杯","scale":0.82},
+    "parcel":{"name":"茶叶盒","dimensions":{"width":0.11,"height":0.105,"depth":0.10}},
+    "west":{"x":-2.36,"z":1.46},
+    "east":{"x":2.36,"z":1.46}
+  }
+}

@@ -270,7 +270,7 @@ export function roomMotion(T,{rig,room,world,body,blocked,notice,occupied,findPa
       const face=end?Math.atan2(end.x-next.x,end.z-next.z):heading;
       const arrived=rig.stance.walkTo(next,face,dt,(p,q)=>obstruction(q,p));
       // A planted stance can keep correcting a sub-degree residual at ±pi.
-      const aligned=room.chair.userData?.seat&&!end&&ground(root.position).distanceTo(next)<.015&&
+      const aligned=!end&&ground(root.position).distanceTo(next)<.015&&
         Math.cos(rig.stance.state.yaw-face)>.999&&!rig.stance.state.stepping;
       if(arrived||aligned){
         route.shift();

@@ -5,7 +5,8 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {createChair,createLamp} from '../interaction/room.js';
 import {createOccluder} from '../perceive/occluder.js';
-import {describeProp,makeProp,grips} from '../play/grasp.js';
+import {makeProp,grips} from '../play/grasp.js';
+import {supportPoint} from './world.js';
 import {cupPose} from '../interaction/intentScene.js';
 
 function box(parent,color,w,h,d,x,y,z,r=0){
@@ -150,10 +151,10 @@ export async function buildStage(canvas,world){
     scene.add(node);nodes.set(item.id,node);
     if(item.opaque)node.traverse(o=>{if(o.isMesh)occluder.add(o);});
   }
-  const cupSpec=describeProp('cup',1,'player');
+  const portable=o=>makeProp(o.prop);
   const factories={
     chair:o=>createChair(new T.Color(o.color)),
-    cup:()=>makeProp(cupSpec),
+    cup:portable,box:portable,
     lamp:o=>{
       const {lamp,illuminate}=createLamp();bindings.set(o.id,illuminate);return lamp;
     },
@@ -186,7 +187,10 @@ export async function buildStage(canvas,world){
     if(!Object.hasOwn(factories,item.type))throw Error('缺少物件类型 '+item.type);
     attach(item,await factories[item.type](item));
   }
-  const gripsBySide=grips(cupSpec,'player',true),bodyGrip=grips(cupSpec,'npc',true);
+  const contacts=new Map();
+  for(const o of world.items.values())if(o.prop){
+    contacts.set(o.id,{player:grips(o.prop,'player',true),npc:grips(o.prop,'npc',true),own:grips(o.prop,'npc')});
+  }
   let faded=false;
   function showHands(on){
     if(faded===on)return;
@@ -213,11 +217,22 @@ export async function buildStage(canvas,world){
       if(!item.holder)continue;
       const surface=world.items.get(item.holder);
       if(surface){
-        node.position.set(surface.x,(surface.y??0)+surface.height+cupSpec.height/2+.009,surface.z);
+        node.position.copy(supportPoint(item,surface));
         node.quaternion.identity();
       }else{
-        const palm=rig(item.holder)?.readPalm('right');
-        if(palm)cupPose(node,palm,item.gripRole==='npc'?bodyGrip[0]:gripsBySide[0]);
+        const owner=rig(item.holder);
+        const points=contacts.get(item.id)[item.gripRole??'player'];
+        if(!owner)continue;
+        if(points.length===1){
+          const palm=owner.readPalm(points[0].side);
+          if(palm)cupPose(node,palm,points[0]);
+        }else{
+          const left=owner.readPalm('left'),right=owner.readPalm('right');
+          if(!left||!right)continue;
+          node.position.lerpVectors(left.point,right.point,.5);
+          const axis=left.point.clone().sub(right.point);
+          node.rotation.set(0,Math.atan2(-axis.z,axis.x),0);
+        }
       }
     }
     scene.updateMatrixWorld();

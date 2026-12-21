@@ -18,7 +18,7 @@ export function createConversation({actors,world,pair,media,perform,log,now,paus
     const holder=a.sees?world.get('cup').holder:null;
     const view={seen,distance:entry?.distance,raised,low,sitting:a.move?.seated||a.move?.crouched,
       occupied:pair.carrying(a),peerHolding:holder===b.id,
-      cup:pair.carrying(a)||world.items.has(holder)};
+      cup:holder===a.id||!pair.carrying(a)&&a.sees&&world.items.has(holder)};
     a.mind.observation=!seen?'看不见对方':low?'对方坐着或蹲着':raised?'对方抬起了右手':
       view.peerHolding?'对方手里拿着杯子':view.distance<1.3?'对方就在身边':'对方在远处';
     return view;

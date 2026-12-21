@@ -3,15 +3,13 @@ import { PALM_DEPTH } from '../avatar/bodyProfile.js';
 
 export const vec = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
 const up = vec(0,1,0);
-export const PROPS = {
-  ball: { name:'小球', width:0.084, height:0.084, depth:0.084 },
-  cup:  { name:'杯子', width:0.092, height:0.135, depth:0.092, handle:0.097 },
-  box:  { name:'盒子', width:0.29, height:0.155, depth:0.235 },
-};
+import {PROPS} from './objectCatalog.js';
+export {PROPS};
 
-export function describeProp(type, scale, giver = 'npc', side = 'right') {
+export function describeProp(type, scale, giver = 'npc', side = 'right', dimensions={}) {
   if (!Object.hasOwn(PROPS,type) || !Number.isFinite(scale) || scale < 0.8 || scale > 1.2) return null;
-  const p = PROPS[type];
+  const p={...PROPS[type],...dimensions};
+  if(![p.width,p.height,p.depth,...(type==='cup'?[p.handle]:[])].every(n=>Number.isFinite(n)&&n>0))return null;
   const handleSign = (side === 'right' ? -1 : 1) * (giver === 'npc' ? 1 : -1);
   const width = p.width*scale;
   return { type, name:p.name, scale, width, height:p.height*scale, depth:p.depth*scale,
@@ -83,7 +81,7 @@ export function makeProp(prop) {
     part(new THREE.TorusGeometry(r,0.003,9,44),0xfff4dd,0,h/2).rotation.x=Math.PI/2;
     const sign=Math.sign(prop.handleX);
     const path = new THREE.CatmullRomCurve3([vec(0.042,0.041),vec(0.086,0.036),vec(0.097,0),
-      vec(0.084,-0.036),vec(0.039,-0.04)].map(p=>p.multiply(vec(sign*prop.scale,prop.scale,1))));
+      vec(0.084,-0.036),vec(0.039,-0.04)].map(p=>p.multiply(vec(sign*Math.abs(prop.handleX)/PROPS.cup.handle,prop.height/PROPS.cup.height,1))));
     part(new THREE.TubeGeometry(path,32,0.009*prop.scale,10,false),clay);
   } else if (prop.type==='box') {
     part(new THREE.BoxGeometry(w,h,d),0xca8653);

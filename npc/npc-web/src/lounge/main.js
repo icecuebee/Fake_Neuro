@@ -1,5 +1,6 @@
 import {profiles,initialProfile} from './temperament.js';
 import {sunset} from './sunset.js';
+import workshop from './workshop.json';
 import base from './lounge.json';
 import {bindSocial} from './social.js';
 import studio from './studio.json';
@@ -15,8 +16,20 @@ async function start(){
   const params=new URLSearchParams(location.search);
   const joint=import.meta.env.MODE==='npc-joint';
   const alternate=params.get('scene')==='studio';
-  const warm=!alternate&&params.get('scene')!=='lounge';
-  const scene=alternate?variant(base,studio):warm?sunset(base):base;
+  const lab=params.get('scene')==='workshop';
+  const warm=!lab&&!alternate&&params.get('scene')!=='lounge';
+  let scene=lab?variant(base,workshop):alternate?variant(base,studio):warm?sunset(base):base;
+  if(lab){
+    scene.objects.push(...workshop.extras);
+    if(params.get('kit')==='small'){
+      scene=variant(scene,{objects:workshop.compact});
+      $('#kit').value='small';
+    }
+    $('#kit').onchange=e=>{params.set('kit',e.target.value);location.search=params;};
+    $('#workshop').hidden=false;
+    $('[data-place]').parentElement.style.display='none';
+    $('.hint').textContent='右侧选择角色 · 请她拿放物品 · 切换大小会重置场景';
+  }
   if(warm){
     document.querySelector('canvas').parentElement.querySelector('.hint')?.replaceChildren('选择落座对象后点沙发或吧椅 · 再点起身 · 点厨具走近');
     $('#screen').hidden=true;
@@ -25,7 +38,7 @@ async function start(){
   }
   $('#title').textContent='多人互动';
   document.title=scene.name+' · 多角色体验 · 统一版';
-  $('#preset').value=alternate?'studio':warm?'sunset':'lounge';
+  $('#preset').value=lab?'workshop':alternate?'studio':warm?'sunset':'lounge';
   $('#preset').onchange=e=>{location.search='?scene='+e.target.value;};
   const world=createWorld(scene);
   const badges=new Map();
@@ -85,6 +98,38 @@ async function start(){
     $('#life').hidden=$('#life-hint').hidden=false;
     $('#life').onclick=()=>{run.setLife(!run.snapshot().lifeEnabled);show(run.snapshot())};
   }
+  let shelfKey='';
+  function showObjects(state){
+    const a=state.actors.find(x=>x.id===$('#observer').value);
+    if(!a)return;
+    const key=JSON.stringify([a.id,a.seated,a.held,state.busy,a.objects.map(o=>[o.id,o.possible,o.holder,o.occupied])]);
+    if(shelfKey===key)return;
+    shelfKey=key;
+    const shelf=$('#shelf');
+    shelf.replaceChildren();
+    const action=(row,label,command)=>{
+      const btn=document.createElement('button');
+      btn.textContent=label;
+      btn.disabled=state.busy;
+      btn.onclick=()=>say(command,a.id);
+      row.append(btn);
+    };
+    const held=a.objects.find(o=>o.holder==='npc');
+    if(a.seated)action(shelf,'站起来','站起来');
+    for(const o of a.objects){
+      const row=document.createElement('div'),info=document.createElement('span');
+      info.textContent=o.name+(o.holder==='npc'?' · 手中':o.occupied?' · 已占用':o.hands===2?' · 双手':o.hands?' · 单手':'');
+      info.title=o.purpose;
+      row.append(info);
+      if(!a.seated){
+        if(o.possible.includes('pick_up'))action(row,'拿起','拿起'+o.name);
+        if(o.possible.includes('support')&&held)action(row,'放到这里','把'+held.name+'放回'+o.name+'上');
+        if(o.possible.includes('sit')&&o.id===a.seat)action(row,'坐下','坐下');
+      }
+      shelf.append(row);
+    }
+    if(!shelf.childNodes.length)shelf.textContent='暂时没看到可用物品';
+  }
   function updateCast(){
     const state=run.snapshot();
     const solo=state.actors.length===1;
@@ -95,6 +140,13 @@ async function start(){
       picker.replaceChildren(new Option('玩家','player_1'),...state.actors.map(a=>new Option(a.name,a.id)));
       if(ids.includes(selected))picker.value=selected;
       picker.onchange=()=>picker.blur();
+    }
+    if(lab){
+      const picker=$('#observer'),old=picker.value;
+      picker.replaceChildren(...state.actors.map(a=>new Option(a.name+'的视野',a.id)));
+      if(ids.includes(old))picker.value=old;
+      picker.onchange=()=>showObjects(run.snapshot());
+      $('#inspect').onclick=()=>say('你能用什么？',picker.value);
     }
     cast.value=solo?ids[0]:'all';
     for(const [id,card] of cards){
@@ -132,8 +184,8 @@ async function start(){
   document.addEventListener('keydown',e=>{
     if(e.key==='Escape'&&!document.querySelector('dialog[open]'))run.interrupt();
   });
-  const say=async text=>{
-    try{await run.say(text,$('#to').value);}
+  const say=async (text,to=$('#to').value)=>{
+    try{await run.say(text,to);}
     catch(err){console.error(err);log(null,'这次对话中断了。'+err.message);}
   };
   $('form').onsubmit=e=>{
@@ -166,13 +218,14 @@ async function start(){
       }
       card.querySelector('em').textContent=a.mood+' · 精力 '+a.energy+'%';
       card.title='精力 '+a.energy+'% · '+a.reason;
-      card.querySelector('b').textContent=a.status||(a.speaking?'说话中':a.seated?'坐着':a.crouched?'蹲着':state.holder===a.id?'持杯':'站立');
+      card.querySelector('b').textContent=a.status||(a.speaking?'说话中':a.seated?'坐着':a.crouched?'蹲着':a.held?'手持'+a.held:'站立');
       const [sight,cup]=card.querySelectorAll('p');
       const seen=[...(a.seen?['你']:[]),...a.peers];
       sight.textContent=seen.length?'看见了'+seen.join('、'):'暂时没看见人';
       const f=a.fact;
       cup.textContent=!f?'杯子 · 位置未知':'杯子 · '+(a.sees?'亲眼看到':f.source==='self'?'上次看到':'听'+f.source+'说')+'在'+f.where;
     }
+    if(lab)showObjects(state);
     for(const btn of all('[data-place]'))btn.setAttribute('aria-pressed',btn.dataset.place===state.holder);
     for(const btn of all('[data-say],#send,#wave'))btn.disabled=state.busy&&!state.social;
     cast.disabled=changing||(state.busy&&!state.social);
@@ -247,7 +300,8 @@ async function start(){
   }
   $('main').inert=false;
   $('#loading').hidden=true;
-  if(alternate)log(null,'这里换了座位。展开屏风，移动杯子，再向两人提问。');
+  if(lab)log(null,'在右侧选择林曳或小屿，查看她能看到的物品。切换屏风试试。');
+  else if(alternate)log(null,'这里换了座位。展开屏风，移动杯子，再向两人提问。');
   else if(warm)log(null,'试试“林曳，去厨房做点菜”“小屿，坐到三人沙发上”“林曳，去坐单人沙发”或“坐到吧台中间的椅子上”。');
   else log(null,'试试“杯子在哪？”或打开自主交流。你可以随时打字插话，说“停下”或“继续”。');
   frame(last);
