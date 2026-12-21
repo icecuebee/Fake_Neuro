@@ -142,7 +142,9 @@ export function createPair({actors,world,nodes,body,log}){
       if(walk(a,pickup,sideOn?Math.PI/2:0,dt))next();
     }else if(phase==='取杯'){
       const p=nodes.get('cup').position.clone();
-      a.rig.stance.bend(Math.max(.04,a.rig.arms.right.shoulder.y-p.y-.16),dt);
+      // Share the low reach between hips and knees so shorter arms can
+      // reach the cup without walking into the table or stretching the rig.
+      a.rig.stance.bend(Math.max(.04,a.rig.arms.right.shoulder.y-p.y-.16),dt,true);
       const m=drive(a,base.npc,p,MathUtils.smoothstep(j.time,.32,.86));
       record.gap=m?.gap;
       if(hold(j.time>.86&&stableGrip(a.rig,m,.016),.13)){

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {createServer} from 'vite';
 import {graphicsArgs} from './graphics-args.mjs';
+import {profiles} from '../src/lounge/temperament.js';
 
 const server=await createServer({server:{host:'127.0.0.1',port:0,open:false}});
 let browser;
@@ -80,9 +81,13 @@ try{
     assert((await state()).actors.every(a=>a.seated&&a.owner===a.id));
     await say('站起来');
     assert((await state()).actors.every(a=>!a.seated&&!a.owner));
+    const beforeGreeting=await page.locator('#log p').count();
     await say('打个招呼');
-    assert.match(await log(),/你来了/);
-    assert.match(await log(),/嗨！/);
+    const greetings=(await page.locator('#log p').allTextContents()).slice(beforeGreeting);
+    for(const {name,style} of initial.actors){
+      const expected=name+profiles[style].greeting;
+      assert.equal(greetings.filter(row=>row===expected).length,1,expected);
+    }
     await page.fill('#line','小屿，最近怎么样');
     await click('#send');
     await done();

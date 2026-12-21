@@ -39,6 +39,27 @@ try{
       if(url.pathname.startsWith('/__npc_llm/'))return r.fulfill({json:{ready:false}});
       return r.continue();
     });
+    // Observe the visible skeleton in this test only. A live controller can
+    // still be overwritten by a later idle, task or phone pose.
+    await host.route('**/src/lounge/session.js*',async route=>{
+      const response=await route.fetch();
+      const source=await response.text();
+      const anchor='a.phone?.attach();';
+      assert.ok(source.includes(anchor));
+      await route.fulfill({response,body:source.replace(anchor,anchor+`
+        if(a.id==='yu'){
+          const pos=name=>a.vrm.humanoid.getRawBoneNode(name)?.getWorldPosition(new T.Vector3());
+          const eye=pos('rightEye'), finger=pos('rightIndexDistal');
+          if(eye&&finger){
+            const distance=eye.distanceTo(finger);
+            const probe=window.eyeProbe??={initial:distance,min:Infinity,frames:0};
+            if(a.directorIK.active){
+              probe.min=Math.min(probe.min,distance);
+              probe.frames++;
+            }
+          }
+        }`)});
+    });
     await host.goto(base+'test-host');
     const page=await (await host.waitForSelector('iframe')).contentFrame();
     await page.waitForFunction(()=>window.__lounge?.().actors.length===2&&document.querySelector('#player-link')?.innerText.includes('已连接'));
@@ -67,7 +88,14 @@ try{
         await host.waitForTimeout(120);
       }
       console.log(step,calls,[...phases],(await page.innerText('#log')).slice(-100));
-      if(key==='eye')assert(phases.has('self'));
+      console.log('Max displacement (m)',displacement);
+      if(key==='eye'){
+        assert(phases.has('self'));
+        const probe=await page.evaluate(()=>window.eyeProbe);
+        console.log('Right index distal to eye (m)',probe);
+        assert(probe?.frames>0,'未测到指眼动作的真实骨骼');
+        assert(probe.initial-probe.min>.15 && probe.min<.18,'食指没有实际靠近眼睛');
+      }
       if(key==='deny'){assert.equal(phases.size,0);assert(displacement<.01)}
       if(key==='back'){
         assert(phases.has('hold')&&displacement>1);
