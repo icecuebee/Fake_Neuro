@@ -61,7 +61,11 @@
     </div>
   </section>
   <aside>
-    <section><h2>角色视角</h2><div id="cards"></div></section>
+    <section>
+      <div class="life-head"><h2>角色视角</h2><button id="life" hidden aria-pressed="false">自主生活关</button></div>
+      <div id="cards"></div>
+      <p id="life-hint" hidden>拖动饥饿值，越高越饿。开启后可主动做饭，API 模式会产生费用。</p>
+    </section>
     <section class="settings"><h2>场景布置</h2>
       <div class="row">杯子<button data-place="left">左桌</button><button data-place="right">右桌</button><button data-place="player_1">我手中</button></div>
       <div class="row"><button id="screen"></button><button id="light"></button></div>

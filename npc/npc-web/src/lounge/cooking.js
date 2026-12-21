@@ -1,3 +1,4 @@
+import {portionsNeeded} from './life.js';
 import {tableware} from './tableware.js';
 import * as T from 'three';
 import {findPath} from './player-route.js';
@@ -52,14 +53,14 @@ function makePan(scene){
   return {pan,food};
 }
 const ease=x=>T.MathUtils.smoothstep(x,0,1);
-export function createKitchen({scene,body,log,available,invite,diningSeat}){
+export function createKitchen({scene,body,log,available,invite,diningSeat,onBite,onFinish}){
   const {pan,food}=makePan(scene);
-  const ware=tableware(scene,food),{plate,drawer}=ware;
+  const ware=tableware(scene,food,onBite,()=>autonomous&&!available()),{plate,drawer}=ware;
   const table=new V(-3.08,.907,-1.39);
   const bar={feet:stations.bar.feet.clone(),yaw:0};
   let seat;
   const plateGrip=new V(0,.046,.137);
-  let waiting=0,responded=false;
+  let waiting=0,responded=false,autonomous=false,savePortion=false;
   let chef=null,location='stove',facts,step,time,route,retry,spine,rest,head,headRest,gripError;
   function place(at){
     location=at;pan.position.copy(stations[at].pan);pan.rotation.set(0,stations[at].yaw,0);
@@ -77,8 +78,9 @@ export function createKitchen({scene,body,log,available,invite,diningSeat}){
     chef.status=({'go-stove':'去灶台','go-bar':'端盘到吧台',drawer:'拉开抽屉取盘',pour:'装盘并放回炒锅','cook':'翻炒中','serve':'上菜','invite':'招呼大家'})[step.name]??'拿锅';
     log(null,chef.name+' · '+chef.status);
   }
-  function start(a){
+  function start(a,ownMeal=false){
     if(chef)return false;
+    autonomous=ownMeal;savePortion=false;
     ware.reset();pan.add(food);food.position.set(0,0,0);food.rotation.set(0,0,0);
     seat=undefined;plate.visible=false;waiting=0;responded=false;
     chef=a;facts={at:null,pan:location,plate:'drawer',ready:false,invited:false};next();return true;
@@ -95,7 +97,8 @@ export function createKitchen({scene,body,log,available,invite,diningSeat}){
       plate.visible=false;pan.add(food);food.rotation.set(0,0,0);food.position.set(0,0,0);
       place('stove');
     }
-    chef=null;step=null;
+    if(autonomous)onFinish?.(chef,step.name==='aside');
+    autonomous=false;chef=null;step=null;
   }
   function walk(dt,at){
     const {feet,yaw}=at==='aside'?{feet:new V(seat==='bar0'?-3.16:-3.73,0,-2.13),yaw:0}:at==='bar'?bar:stations[at],pos=chef.vrm.scene.position;
@@ -114,7 +117,18 @@ export function createKitchen({scene,body,log,available,invite,diningSeat}){
     restore();
     time+=dt;
     if(step.name==='drawer')a.rig.stance.bend(.27*ease(time/.72)*(1-ease((time-1.95)/.9)),dt,true);
-    if(step.name==='invite'&&responded&&!ware.guest)waiting+=dt;
+    if(step.name==='invite'&&responded&&!ware.guest){
+      waiting+=dt;
+      // One spoon animation at a time. The cook eats from the kitchen side.
+      if(autonomous&&available()&&waiting>=1&&ware.eat(chef,{atCounter:true,limit:Math.min(portionsNeeded(chef),savePortion?3:Infinity)})){
+        step={name:'dine'};time=0;chef.status='在吧台用餐';
+        chef.life.goal='吃自己的那份';
+        log(null,chef.name+' · 在吧台吃饭');
+      }
+    }
+    if(step.name==='dine'&&!ware.guest&&available()){
+      step={name:'aside'};time=retry=0;route=null;chef.status='让出上菜位置';
+    }
     if(step.name==='aside'){
       if(walk(dt,'aside')||time>4)cancel();
       return;
@@ -140,7 +154,7 @@ export function createKitchen({scene,body,log,available,invite,diningSeat}){
       worldPole:right.clone().multiplyScalar(side==='right'?.7:-.7).setY(-1)
     },side,alpha);
     if(lean){
-      const alpha=ease(time/.64)*ease((8-waiting)/.8);
+      const alpha=ease(time/.64)*ease(autonomous?(1-waiting)/.8:(8-waiting)/.8);
       spine=hum.getNormalizedBoneNode('spine');rest=spine.quaternion.clone();
       // Keep the gaze solved by rig.apply while the torso bends over the counter.
       head=hum.getNormalizedBoneNode('head');
@@ -221,7 +235,7 @@ export function createKitchen({scene,body,log,available,invite,diningSeat}){
     }
     hum.update();
   }
-  return {start,cancel,update,pose,eat:ware.eat,endMeal:ware.end,get guest(){return ware.guest},get mouth(){return ware.mouth},get actor(){return chef},
+  return {start,cancel,update,pose,savePortion(){savePortion=true},get autonomous(){return autonomous},eat:ware.eat,endMeal:ware.end,get guest(){return ware.guest},get mouth(){return ware.mouth},get actor(){return chef},
     gaze:a=>a===ware.guest?plate.position:ware.guest?ware.guest.rig.getHeadWorld(new V()):facts?.invited?body.pos.clone().setY(1.42):plate.visible?plate.position:pan.position,
-    snapshot:()=>({phase:step?.name,seat,guest:ware.guest?.id,bites:ware.bites,remaining:food.parent===plate?ware.serving.left:0,onSpoon:ware.serving.held,utensil:ware.utensil,clearance:ware.clearance,raise:ware.raise,plate:plate.visible?plate.position.toArray():null,plated:food.parent===plate,actor:chef?.id,pan:pan.position.toArray(),location:chef?facts.pan:location,gripError})};
+    snapshot:()=>({autonomous,phase:step?.name,seat,guest:ware.guest?.id,bites:ware.bites,remaining:food.parent===plate?ware.serving.left:0,onSpoon:ware.serving.held,utensil:ware.utensil,clearance:ware.clearance,raise:ware.raise,plate:plate.visible?plate.position.toArray():null,plated:food.parent===plate,actor:chef?.id,pan:pan.position.toArray(),location:chef?facts.pan:location,gripError})};
 }

@@ -17,6 +17,8 @@ for(const [order,expected] of Object.entries({before:'say,end,act,done',during:'
  const run=(text,decision='act')=>runSequence({execution:{decision,order,after:'then'},text,current:()=>true,source:'llm',valid:true,say,controller});
  assert.equal((await run('say')).acted,true);
  assert.equal(log.join(','),expected);
+ assert.equal((await run('饿得不行，我去做饭。')).acted,true);
+ assert.equal((await run('饿得不行，但我不想做饭。')).acted,false);
  for(const [line,decision] of [['你认真的？你先说个理由我再考虑考虑','act'],['让我想想','ask'],['不行','decline']]){
   log.length=0;
   assert.equal((await run(line,decision)).acted,false);

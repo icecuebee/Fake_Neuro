@@ -40,6 +40,16 @@ async function start(){
     card.style.setProperty('--ink',actor.color);
     card.innerHTML='<div><span></span><em></em><b></b></div><p></p><p></p>';
     card.querySelector('span').textContent=actor.name;
+    if(warm){
+      const control=document.createElement('label');
+      control.className='need';
+      control.innerHTML='<output></output><input type="range" min="0" max="100"><strong></strong>';
+      const slider=control.querySelector('input');
+      slider.id='hunger-'+actor.id;
+      slider.setAttribute('aria-label',actor.name+'的饥饿程度');
+      slider.oninput=()=>run.adjustHunger(actor.id,slider.valueAsNumber);
+      card.append(control);
+    }
     const trait=document.createElement('select');
     trait.className='trait';trait.disabled=true;
     trait.setAttribute('aria-label',actor.name+'的性格');
@@ -71,6 +81,10 @@ async function start(){
   const run=await createSession(stage,world,log);
   for(const picker of all('.trait'))picker.disabled=false;
   const pauseSocial=bindSocial(run,log);
+  if(warm){
+    $('#life').hidden=$('#life-hint').hidden=false;
+    $('#life').onclick=()=>{run.setLife(!run.snapshot().lifeEnabled);show(run.snapshot())};
+  }
   function updateCast(){
     const state=run.snapshot();
     const solo=state.actors.length===1;
@@ -143,6 +157,13 @@ async function start(){
   function show(state){
     for(const a of state.actors){
       const card=cards.get(a.id);
+      if(warm){
+        const slider=card.querySelector('.need input');
+        slider.disabled=!!state.cooking?.actor||!!state.planning;
+        if(!slider.matches(':active'))slider.value=a.life.hunger;
+        card.querySelector('.need output').textContent='饥饿 '+a.life.hunger+'%';
+        card.querySelector('.need strong').textContent=a.life.goal;
+      }
       card.querySelector('em').textContent=a.mood+' · 精力 '+a.energy+'%';
       card.title='精力 '+a.energy+'% · '+a.reason;
       card.querySelector('b').textContent=a.status||(a.speaking?'说话中':a.seated?'坐着':a.crouched?'蹲着':state.holder===a.id?'持杯':'站立');
@@ -157,6 +178,8 @@ async function start(){
     cast.disabled=changing||(state.busy&&!state.social);
     cast.title=cast.disabled?'当前回应结束后可调整人数':'留在本场景，选择在场的 NPC';
     $('#proposal').disabled=state.busy;
+    $('#life').setAttribute('aria-pressed',state.lifeEnabled);
+    $('#life').textContent=state.lifeEnabled?'自主生活开':'自主生活关';
     $('#interrupt').hidden=(!state.busy&&!state.cooking?.actor)||state.social;
     $('#screen').textContent=state.screen?'收起屏风':'展开屏风';
     $('#light').textContent=state.light?'关闭落地灯':'打开落地灯';

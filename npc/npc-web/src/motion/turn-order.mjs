@@ -20,6 +20,9 @@ export async function runInteraction({actor,target,signal,canStart=()=>true,...t
   }});
 }
 
+// Degree complements express hunger, not refusal. Keep any subsequent refusal intact.
+export const decisionText=text=>text.replace(/饿(?:得|的|到)不行/g,'很饿');
+
 // Never launch a physical action from a speech fragment. Timing belongs to the validated turn.
 export async function runSequence({execution,text,source,valid,body,controller,say,current}){
   const meta=execution&&typeof execution==='object'?execution:{};
@@ -27,7 +30,7 @@ export async function runSequence({execution,text,source,valid,body,controller,s
   const second=order==='split'&&typeof meta.after==='string'?meta.after.trim().slice(0,120):'';
   const question=/你认真的|给.{0,4}理由|再考虑|考虑考虑|先说个|先告诉|确定吗|确定[？?]|等你|除非|如果你/.test(text)||
     (order!=='after'&&/[？?]\s*$/.test(text));
-  const refused=/不太想|不想|不敢|不能|不愿|不行|算了|拒绝|没办法|不可以|我才不|不会踢|不会动手/.test(text);
+  const refused=/不太想|不想|不敢|不能|不愿|不行|算了|拒绝|没办法|不可以|我才不|不会踢|不会动手/.test(decisionText(text));
   const ask=meta.decision==='ask'||(question&&!refused&&meta.decision!=='decline');
   const denied=!valid||source==='fallback'||ask||refused||(meta.decision!=null&&meta.decision!=='act');
   if(denied){

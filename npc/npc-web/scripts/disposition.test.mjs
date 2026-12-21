@@ -6,6 +6,11 @@ test('同伴的有效决定保留原话，来客追问或拒绝时不执行动�
   for(const [decision,text] of [['act','来了，我坐这边。'],['ask','放了辣椒吗？'],['decline','我刚吃饱，谢谢你。']]){
     assert.deepEqual(invitationReply(response(decision,text)),{decision,text});
   }
+  assert.equal(invitationReply(response('act','刚吃饱，不过我尝一小口。')).decision,'act');
+  assert.equal(invitationReply(response('act','我不吃，尝一口也不行。')).decision,'decline');
+  assert.equal(invitationReply(response('act','饿得不行了，我去炒一盘菜。')).decision,'act');
+  assert.equal(invitationReply(response('act','饿得不行，但我不想做饭。')).decision,'decline');
+  assert.equal(invitationReply(response('decline','我真吃不下了，胃还撑着——但我过去坐你旁边陪着你。')).text,'我真吃不下了，胃还撑着。');
   const ok=response('act','好呀。');
   for(const result of [{...ok,execution:{}},{...ok,source:'fallback'},{...ok,validation:{ok:false}},
     {...ok,failure:'timeout'},{...ok,execution:{decision:'act',wait:true}},
