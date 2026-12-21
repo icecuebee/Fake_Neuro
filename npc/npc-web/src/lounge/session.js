@@ -20,7 +20,7 @@ import {createConversation} from './conversation.js';
 import {reactToPlayer} from './reactions.js';
 import {connectPlayer} from '../link/panel.js';
 import {mediaControls} from './media.js';
-import {context,perceived,remember} from './social.js';
+import {considerInvitation,context,perceived,remember} from './social.js';
 import persona from '../../prompts/persona.json';
 import {loadVRM} from '../avatar/load.js';
 import {createResident} from '../interaction/resident.js';
@@ -89,19 +89,16 @@ export async function createSession(stage,world,log){
         const seat=place&&(!world.owner(place)||world.owner(place)===guest.id)?place:null;
         const answer=fallbackPlan(1);
         let accept=!!seat&&!pair.carrying(guest);
+        answer.utterance.text=accept?guest.profile.accept:seat?'我手里还拿着杯子，先不吃啦。':'没空座了，你们先吃吧。';
         if(accept&&media.mode==='llm'){
           guest.status='考虑是否一起吃饭';
-          const result=await media.think(guest,a.name+'把炒菜装盘放在吧台，招呼你：“大家快来吃呀！”',{signal,
-            isCurrent:()=>!signal.aborted,sceneContext:context(guest),stream:false,requestBudgetMs:12000,
-            bodyContext:'你有空座可坐，自己决定是否一起吃。接受用 utterance.execution.decision=act，拒绝用 decline。只说一句简短回应，坐下和吃饭由场景控制。'});
-          const line=result.plan?.utterance?.text?.trim();
-          accept=!!result.validation?.ok&&!result.failure&&result.source!=='fallback'&&
-            result.execution?.decision==='act'&&!/不吃|吃饱|不了|不饿|算了|不想|不用|等会|下次|先忙|[?？]/.test(line||'');
+          const reply=await considerInvitation(media,guest,a,plan.utterance.text,'这次邀请是一起吃刚做好的菜。吧台有空位，接受后会坐下尝菜',signal);
+          if(signal.aborted)return;
+          accept=reply.decision==='act';
+          answer.utterance.text=reply.text;
         }
-        if(signal.aborted)return;
-        answer.utterance.text=accept?guest.profile.accept:seat?'我就不吃啦，你们吃吧。':'没空座了，你们先吃吧。';
         await perform({a:guest,plan:answer},signal);
-        if(!accept||signal.aborted)return;
+        if(!accept||signal.aborted||pair.carrying(guest))return;
         while(guest.phone&&guest.phone.mode!=='pocket'&&!signal.aborted)await pause(30);
         if(signal.aborted)return;
         if(!guest.move.seated||guest.seat!==seat){
@@ -205,14 +202,16 @@ export async function createSession(stage,world,log){
     try{
       const event=guest.name+'坐在吧台前，刚用勺子吃了一口你做的菜。';
       remember(chef,'亲眼看到',event);
-      let choice=chef.style==='活泼'?'ask':'smile';
+      let choice=chef.style==='活泼'?'ask':'smile',question=guest.name+'，好吃吗？';
       if(media.mode==='llm'){
-        const result=await media.think(chef,event,{signal,isCurrent:current,sceneContext:context(chef),stream:false,
-          requestBudgetMs:6500,bodyContext:'这是眼前发生的事。按性格选择一种反应。utterance.text 填“微笑”、“安静”或一句询问味道的简短问句。不要移动，不替对方回答。'});
+        const result=await media.think(chef,'',{signal,sceneContext:context(chef),stream:false,
+          requestBudgetMs:12000,peerTurn:'你亲眼看到'+event+'玩家没有发言。按性格选择一种反应。utterance.text 填“微笑”、“安静”或一句询问味道的简短问句。不要移动，不替对方回答。'});
         if(!current())return;
         const text=result.plan?.utterance?.text?.trim()||'';
         choice=!result.validation?.ok||result.failure||result.source!=='llm'?'smile':
-          /微笑|笑眯眯/.test(text)?'smile':/好吃|味道|合口|口味|尝起来|咸淡/.test(text)?'ask':'watch';
+          /^(微笑|笑眯眯)/.test(text)?'smile':
+          /好吃|味道|合口|口味|尝起来|咸|淡|辣|怎么样|如何/.test(text)&&/[?？]|吗|怎么样|如何|好吃不/.test(text)?'ask':'watch';
+        if(choice==='ask')question=text;
       }
       if(!current())return;
       chef.mealReaction=choice;
@@ -220,7 +219,7 @@ export async function createSession(stage,world,log){
       chef.smileAt=now();
       if(choice==='ask'){
         const plan=fallbackPlan(1);
-        plan.utterance.text=guest.name+'，好吃吗？';
+        plan.utterance.text=question;
         await perform({a:chef,plan},signal);
       }
     }catch{if(current()){chef.mealReaction='smile';chef.smileAt=now()}}
@@ -367,7 +366,7 @@ export async function createSession(stage,world,log){
         const result=await media.think(a,text,{signal,isCurrent:()=>!signal.aborted,sceneContext:context(a),gesture:view?.gesture,
           bodyContext:a.contact.context(a.canTarget())+
             '\n动作协议：顶层 body 只用于普通表演。骨骼目标写入 utterance.body，执行决定写入 utterance.execution。本人动作 who=self，玩家互动 who=player。'+
-            (kind==='cook'?'厨房有炒锅。愿意做菜就用 act，只说准备去做。完成后系统会另行招呼大家。':'')+
+            (kind==='cook'?'厨房有炒锅，本次只炒一盘菜，不要承诺具体菜名或数量。愿意做菜就用 act，只说准备去做。完成后系统会另行招呼大家。':'')+
             (kind?'玩家请求场景动作 '+kind+'。场景控制器可完成，愿意做就给 decision=act，拒绝或追问分别给 decline 或 ask。':'')+
             (a.contact.relevant()?'已识别玩家互动请求，控制器会自动走近和绕行。决定执行时给出 act，不要仅复述。':''),visibleExpression:view?.face,stream:false,requestBudgetMs:18000});
         return motionAnswer(a,text,result,kind);

@@ -14,6 +14,29 @@ export function context(a){
 export function remember(a,name,text){
   a.memory.experience.remember(name,text);
 }
+// Only the scene controller can start a joint task. Never run model body targets here.
+export function invitationReply(result){
+  const text=result.plan?.utterance?.text?.trim();
+  const decision=result.execution?.decision;
+  const uncertain={decision:'decline',text:'我先等等。'};
+  if(result.source!=='llm'||result.failure||!result.validation?.ok||!text)return uncertain;
+  const negative=/不(?:太想|想|敢|能|行|愿|吃|接|来|去|用了|方便|可以|饿)|吃饱|饱了|吃不下|接不住|不了|算了|下次|先忙|先不|拒绝|别递|等会|等一下|再说|暂时不|如果|除非|再考虑|考虑考虑|等你|没办法/.test(text);
+  if(decision==='ask'||(decision==='act'&&/[?？]/.test(text))){
+    return {decision:'ask',text:/[?？]|吗|呢/.test(text)?text:'能先说具体一点吗？'};
+  }
+  if(decision==='decline'||negative){
+    if(!negative&&/^(?:好(?:[呀啊的，。！]|$)|行(?:[啊，。！]|$)|来了|我来|可以(?:[呀啊，。！]|$)|没问题)/.test(text))return uncertain;
+    return {decision:'decline',text};
+  }
+  return decision==='act'&&!result.execution.wait?{decision,text}:uncertain;
+}
+export async function considerInvitation(media,guest,host,line,task,signal){
+  const result=await media.think(guest,'',{signal,stream:false,requestBudgetMs:15000,
+    sceneContext:context(guest),
+    peerTurn:'你听到另一位 NPC '+host.name+' 对你说 '+JSON.stringify(line)+'。玩家没有发言。回应同伴时必须在 utterance 内填 execution 对象，decision 三选一（act、decline、ask），另填 order 为 before。请核对文字和选择一致。',
+    bodyContext:task+'。根据自己的状况独立选择。现在愿意参与用 utterance.execution.decision=act，拒绝用 decline，想先问清楚用 ask。只说一句与决定一致的短回应，别说已经完成。动作由场景控制，utterance.body 给 []。'});
+  return invitationReply(result);
+}
 export function topic(a,peer,round){
   const name=peer.name;
   if(a.sees&&round%3===0){

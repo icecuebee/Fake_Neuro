@@ -1,6 +1,6 @@
 import {Vector3} from 'three';
 import {decide,proposals,consent,react} from './disposition.js';
-import {perceived,topic,respond,context,remember} from './social.js';
+import {considerInvitation,perceived,topic,respond,context,remember} from './social.js';
 import {fallbackPlan} from '../brain/index.js';
 import {compilePlayerGesture} from '../compile/playerGesture.js';
 import {runInteraction} from '../motion/turn-order.mjs';
@@ -66,16 +66,24 @@ export function createConversation({actors,world,pair,media,perform,log,now,paus
           if(!(await speak(a,ask)).has(b.id)||signal.aborted)break;
           const answer=fallbackPlan(2);
           const declined=consent(b.mind,outlook(b,a),kind);
+          let decision=declined?'decline':'act';
           answer.utterance.text=declined||proposals[kind][1];
-          answer.timeline=[{ch:'head',sem:declined?'shake':'nod',amp:'small',t0:0,dur:.65}];
+          if(continuous&&!declined&&media.mode==='llm'){
+            b.status='考虑是否接受邀请';
+            const reply=await considerInvitation(media,b,a,ask.utterance.text,'这是你们两人之间的互动，双方同意才能开始',signal);
+            if(signal.aborted)break;
+            decision=reply.decision;
+            answer.utterance.text=reply.text;
+          }
+          if(decision!=='ask')answer.timeline=[{ch:'head',sem:decision==='act'?'nod':'shake',amp:'small',t0:0,dur:.65}];
           let audible=false,result;
           await runInteraction({
             actor:a.id,target:b.id,signal,current:()=>actors.includes(a)&&actors.includes(b),
             text:answer.utterance.text,valid:true,source:'local',
-            execution:{decision:declined?'decline':'act',order:'before'},
+            execution:{decision,order:'before'},
             say:async()=>{audible=(await speak(b,answer)).has(a.id);},
             canStart(){
-              if(!audible)return false;
+              if(!audible||consent(b.mind,outlook(b,a),kind))return false;
               if(a.mind.energy<.18||b.mind.energy<.18){log(null,'有人累了，这次先休息。');return false;}
               if(!outlook(a,b).seen||!outlook(b,a).seen){log(null,'两人失去了视线，暂缓互动。');return false;}
               return true;
@@ -102,7 +110,7 @@ export function createConversation({actors,world,pair,media,perform,log,now,paus
           '你刚听到'+b.name+'对你说：'+JSON.stringify(previous)+'。请结合刚才的情况回应，不要重复之前的台词。';
         a.status='在想怎么说';
         const result=media.mode==='llm'?await media.think(a,'',{
-          sceneContext:context(a)+'\n现在和另一位 NPC '+b.name+'对话，玩家没有发言。只说自己的一个短句和相应动作。'+lastAction,
+          sceneContext:context(a)+'\n现在和另一位 NPC '+b.name+'对话，玩家没有发言。只说自己的一个短句和相应表情姿态。以已发生的互动为准，不要虚构物品交接或其他移动。'+lastAction,
           peerTurn,stream:false,requestBudgetMs:15000,signal
         }):null;
         if(signal.aborted)break;

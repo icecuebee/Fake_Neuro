@@ -34,6 +34,10 @@ await page.route('**/*',async r=>{
     messages.push([system.content,user.content]);
     const plan=fallbackPlan(Number(user.content.match(/turn_id 用 (\d+)/)?.[1]||1));
     plan.utterance.text='模拟回应第'+messages.length+'句。';
+    if(user.content.includes('我把杯子递给你')){
+      plan.utterance.text='我先不接，手有点酸。';
+      plan.utterance.execution={decision:'decline',order:'before'};
+    }
     return r.fulfill({json:{choices:[{message:{content:JSON.stringify(plan)}}]}});
   }
   if(req.method()==='POST'&&url.pathname!=='/__joint_voice')return r.abort();
@@ -120,8 +124,20 @@ try{
   assert.equal(messages.filter(([,u])=>u.includes('优先听我说')).length,1);
   assert.match(messages.at(-1)[0],/你是林曳。/);
   assert.equal((await f.locator('#log').innerText()).match(/优先听我说/g)?.length,1);
-  assert.deepEqual(errors,[]);
   console.log('player input takes priority, no duplicate delivery');
+  const before=await f.evaluate(()=>window.__lounge());
+  await click('#auto');
+  await wait(()=>window.__lounge().social);
+  await done();
+  await click('#auto');
+  const after=await f.evaluate(()=>window.__lounge());
+  assert.match(messages.at(-1)[1],/我把杯子递给你/);
+  assert.match(await f.locator('#log').innerText(),/我先不接，手有点酸。/);
+  assert.equal(after.pair,null);
+  assert.equal(after.holder,before.holder);
+  assert.deepEqual(after.actors.map(a=>a.position),before.actors.map(a=>a.position));
+  assert.deepEqual(errors,[]);
+  console.log('declined peer invitation keeps both positions and cup ownership');
 } catch(e){
   console.error(errors,voices,messages.map(([s,u])=>[s.length,u.slice(0,80)]),
     await f?.locator('#log').innerText({timeout:2000}).catch(()=>null));
