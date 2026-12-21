@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { loadEnv } from 'vite';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
@@ -54,6 +55,9 @@ async function chatBody(req, model) {
 }
 
 function install(server) {
+  // A local-only path can point at the original project without copying its key.
+  const { NPC_LLM_CONFIG_DIR } = loadEnv(server.config.mode, server.config.envDir, 'NPC_LLM_CONFIG_DIR');
+  const configRoot = resolve(server.config.root, NPC_LLM_CONFIG_DIR || '.');
   server.middlewares.use(async (req, res, next) => {
     const path = req.url.split('?')[0];
     // 包含 ?raw、大小写和编码形式。另有 server.fs.deny 保护静态文件。
@@ -75,7 +79,7 @@ function install(server) {
     const status = path === prefix + 'status' && req.method === 'GET';
     const chat = path === prefix + 'chat/completions' && req.method === 'POST';
     if (!status && !chat) return reply(404, {});
-    const config = await readConfig(server.config.root).catch(() => null);
+    const config = await readConfig(configRoot).catch(() => null);
     if (status) return reply(200, config
       ? { ready: true, model: config.model, host: config.endpoint.hostname }
       : { ready: false });

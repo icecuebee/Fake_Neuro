@@ -12,9 +12,9 @@ import { describeGesture } from './brain/gestureContext.js';
 const SETTINGS_KEY = 'npc-web.settings.v1';
 const LOCAL_ENDPOINT = '/__npc_llm';
 
-export async function localProfile() {
+export async function localProfile(timeoutMs=3000) {
   try {
-    const response = await fetch(LOCAL_ENDPOINT + '/status', { cache: 'no-store', signal: AbortSignal.timeout(3000) });
+    const response = await fetch(LOCAL_ENDPOINT + '/status', { cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
     if (!response.ok) return null;
     const profile = await response.json();
     return profile.ready && profile.model ? profile : null;

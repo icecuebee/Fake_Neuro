@@ -8,7 +8,7 @@ import {fallbackPlan} from '../src/brain/index.js';
 const host='http://127.0.0.1:4180',npc='http://127.0.0.1:5178';
 const browser=await chromium.launch({args:[...graphicsArgs,'--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
 const page=await browser.newPage({viewport:{width:1440,height:900}});
-const errors=[],messages=[],voices=[];
+const errors=[],messages=[],voices=[],routes=[];
 const batch={session:'synthetic',version:1,oldest:1,latest:0,events:[]};
 page.on('pageerror',e=>errors.push(e.message));
 page.on('response',r=>{
@@ -21,7 +21,14 @@ await page.route('**/*',async r=>{
     const after=Number(url.searchParams.get('after'));
     return r.fulfill({json:{...batch,events:batch.events.filter(e=>e.id>after)}});
   }
-  if(url.pathname==='/synthetic/chat/completions'){
+  if(url.pathname==='/__npc_llm/status')
+    return r.fulfill({json:{ready:true,host:'example.invalid',model:'server-test'}});
+  if(['/__npc_llm/chat/completions','/synthetic/chat/completions'].includes(url.pathname)){
+    routes.push(url.pathname);
+    if(url.pathname.startsWith('/__npc_llm/')){
+      assert.equal(req.headers().authorization,undefined);
+      assert.equal(req.postDataJSON().model,'server-test');
+    }
     const body=req.postDataJSON();
     const [system,user]=body.messages;
     messages.push([system.content,user.content]);
@@ -51,8 +58,11 @@ try{
   }
   await click('#settings');
   await f.locator('#tts-toggle').uncheck();
-  await f.fill('#endpoint',npc+'/synthetic');
-  await f.fill('#model','local-test');
+  await f.locator('#local-model').waitFor({state:'visible'});
+  assert.equal(await f.locator('#api-source').inputValue(),'local');
+  assert.equal(await f.locator('#token').isVisible(),false);
+  assert.equal(await f.evaluate(()=>window.__lounge().mode),'mock');
+  assert.equal(routes.length,0);
   await click('#api-toggle');
   await wait(()=>window.__lounge().mode==='llm');
   await click('#close-media');
@@ -63,7 +73,16 @@ try{
   assert(!messages[0][1].includes('玩家说'));
   assert.match(messages[1][1],/模拟回应第1句/);
   assert.notEqual(...messages.map(([s])=>s.match(/你是(林曳|小屿)。/)?.[1]));
+  assert.deepEqual(routes,['/__npc_llm/chat/completions','/__npc_llm/chat/completions']);
   console.log('two personas, second speaker heard first model reply');
+  await click('#settings');
+  await f.selectOption('#api-source','manual');
+  await wait(()=>window.__lounge().mode==='mock');
+  await f.fill('#endpoint',npc+'/synthetic');
+  await f.fill('#model','local-test');
+  await click('#api-toggle');
+  await wait(()=>window.__lounge().mode==='llm');
+  await click('#close-media');
   await page.evaluate(()=>{
     const frame=document.getElementById('npc-scene').contentWindow;
     window.inject=setInterval(()=>frame.postMessage({type:'vrm-pose',at:Date.now(),
@@ -76,6 +95,7 @@ try{
   await wait(()=>window.__lounge().busy);
   await done();
   assert.equal(messages.length,3);
+  assert.equal(routes[2],'/synthetic/chat/completions');
   const [system,user]=messages[2];
   assert.match(system,/你是小屿。/);
   assert.match(user,/听得到吗/);

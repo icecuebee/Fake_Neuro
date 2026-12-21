@@ -50,7 +50,7 @@ export async function bindConnection(fields, status, clear, slot="current", trig
     }catch{display("保存失败，请检查浏览器存储权限")}
   }
   fields.forEach(field=>field.addEventListener("input",save));
-  trigger.addEventListener("click",save);
+  trigger.addEventListener("click",()=>{if(!fields[0].disabled)void save();});
   clear.onclick=async()=>{
     if(fields[0].disabled)return;
     generation++;

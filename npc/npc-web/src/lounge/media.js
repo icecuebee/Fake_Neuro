@@ -4,6 +4,8 @@ import {bindConnection} from '../localConnection.js';
 import {localProfile} from '../ui.js';
 
 const $=id=>document.getElementById(id);
+// Start before VRM setup and shader compilation can block the first frame.
+const loungeProfile=localProfile(12000);
 export function mediaControls(joint,actors,log){
   const dialog=$('media'),enabled=$('tts-toggle'),note=$('voice-note');
   const fields=['endpoint','model','token'].map($);
@@ -32,21 +34,31 @@ export function mediaControls(joint,actors,log){
   };
   document.addEventListener('pointerdown',()=>{if(output.enabled)output.unlock?.();});
   let active=null;
-  const profile=joint?null:localProfile();
-  const source=awaitSource();
-  async function awaitSource(){
-    const saved=await profile;
-    if(!saved){
-      await bindConnection(fields,$('api-info'),$('forget'),'current',button);
-      return null;
-    }
-    fields[0].value='/__npc_llm';
-    fields[1].value=saved.model;
-    fields[2].placeholder='服务端本机配置';
-    for(const field of fields)field.disabled=true;
-    $('forget').hidden=true;
+  const source=$('api-source');
+  button.disabled=true;
+  const profile=loungeProfile.then(async saved=>{
+    if(saved){
+      $('source-choice').hidden=false;
+      $('local-model').textContent=saved.host+' · '+saved.model+'（密钥仅由本机服务读取）';
+    }else source.value='manual';
+    await selectSource();
     return saved;
+  });
+  let manual;
+  async function selectSource(){
+    if(active)stop();
+    const local=source.value==='local';
+    $('local-model').hidden=!local;
+    for(const field of fields)field.disabled=local;
+    for(const id of ['manual-model','forget','api-info'])$(id).hidden=local;
+    button.disabled=true;
+    if(!local){
+      manual??=bindConnection(fields,$('api-info'),$('forget'),'current',button);
+      await manual;
+    }
+    button.disabled=false;
   }
+  source.onchange=selectSource;
   function stop(){
     active?.abort();
     active=null;
@@ -56,8 +68,9 @@ export function mediaControls(joint,actors,log){
   }
   button.onclick=async()=>{
     if(active){stop();return;}
-    const local=await source;
-    const [endpoint,model,apiKey]=fields.map(field=>field.value.trim());
+    const saved=await profile;
+    const local=source.value==='local'&&saved;
+    const [endpoint,model,apiKey]=local?['/__npc_llm',saved.model,'']:fields.map(field=>field.value.trim());
     if(!local){
       try{
         const u=new URL(endpoint);
@@ -74,7 +87,7 @@ export function mediaControls(joint,actors,log){
     button.textContent='暂停 API';
     status.textContent='已启用，下一次对话将调用模型';
   };
-  for(const field of fields)field.addEventListener('input',()=>{if(active)stop();});
+  for(const field of fields)field.addEventListener('input',()=>{if(active&&source.value==='manual')stop();});
   $('forget').addEventListener('click',stop);
   window.addEventListener('pagehide',()=>{active?.abort();output.cancel();});
   return {

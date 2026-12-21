@@ -26,11 +26,15 @@
   <div id="voices"></div>
   <p id="voice-note"></p>
   <h3>对话模型</h3>
-  <p>默认使用本地模拟。启用后，两位角色会分别向所填服务发送对话、各自的可见动作与记忆，可能计费。自主交流也会调用模型。</p>
+  <p>默认使用本地模拟。启用后，两位角色会分别向所选服务发送对话、各自的可见动作与记忆，可能计费。自主交流也会调用模型。</p>
+  <label id="source-choice" hidden>配置来源<select id="api-source"><option value="local">单人项目 · 本机配置</option><option value="manual">手动填写 · 浏览器配置</option></select></label>
+  <p id="local-model" hidden></p>
+  <div id="manual-model" hidden>
   <label>接口地址<input id="endpoint" placeholder="https://…/v1" autocomplete="off"></label>
   <label>模型名称<input id="model" autocomplete="off"></label>
   <label>API Key<input id="token" type="password" autocomplete="off"></label>
-  <div class="row"><button id="api-toggle">启动 API</button><button id="forget">清除本机配置</button></div>
+  </div>
+  <div class="row"><button id="api-toggle" disabled>启动 API</button><button id="forget" hidden>清除浏览器配置</button></div>
   <p id="api-result" role="status"></p>
   <p id="api-info"></p>
 </dialog>
