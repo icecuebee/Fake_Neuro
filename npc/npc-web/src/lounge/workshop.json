@@ -6,6 +6,19 @@
     "east":{"x":2.07,"z":1.17,"yaw":0},
     "cup":{"name":"陶瓷杯","scale":1.15,"refillable":true}
   },
+  "garden":{
+    "actors":{"player_1":{"x":-0.72,"z":2.18}},
+    "objects":{
+      "left":{"x":-1.15},"right":{"x":2.14,"z":0.56,"size":[0.58,0.52]},
+      "screen":{"z":-0.18,"size":[0.08,1.06]},
+      "west":{"z":1.51},"east":{"z":1.51},
+      "fountain":{"x":-2.00,"z":0.32}
+    }
+  },
+  "gardenItems":[
+    {"id":"relay","type":"table","name":"共用桌","relay":true,"x":0,"z":1.35,"height":0.79,"size":[0.53,0.44],"purpose":"只用来交接和归还物品"},
+    {"id":"planter","type":"planter","name":"窗边盆栽","x":1.12,"z":0.56,"height":0.83,"size":[0.52,0.48],"dry":true}
+  ],
   "tasks":{
     "cup":{"servings":1},
     "parcel":{"container":"ball","purpose":"可开合的收纳盒，需打开观察内部"},

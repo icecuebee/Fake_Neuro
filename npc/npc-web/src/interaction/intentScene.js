@@ -9,12 +9,11 @@ function frame({normal,along}){
 }
 
 // 把握点坐标系对齐到实测掌面。保留水平转向，限制杯口倾斜，避免手垂下时杯子翻转。
-export function cupPose(cup,palm,grip){
+export function cupPose(cup,palm,grip,limit=.30){
   const delta=frame(palm).multiply(frame(grip).invert()).normalize();
   const yaw=new Quaternion(0,delta.y,0,delta.w).normalize();
   const tilt=yaw.clone().invert().multiply(delta);
   const angle=tilt.angleTo(new Quaternion());
-  const limit=0.30;
   cup.quaternion.copy(yaw).multiply(new Quaternion().slerp(tilt,angle>0?limit*Math.tanh(angle/limit)/angle:0));
   cup.position.copy(palm.point).sub(grip.offset.clone().applyQuaternion(cup.quaternion));
 }

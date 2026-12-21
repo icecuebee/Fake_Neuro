@@ -32,6 +32,25 @@ function freeStand(view,home,reserved){
   const candidates=view.filter(t=>t.id!==reserved&&t.type==='table'&&can(t,'support'));
   return candidates.find(t=>t.id===home)??candidates.find(t=>!t.receives);
 }
+// One physical object throughout delivery, use and return. No remote inventory.
+function transfer(view,g,root,memory){
+  const dest=view.find(o=>o.id===g.to);
+  if(memory.placed)return root.support===g.to&&dest&&(!g.plant||memory.watered)&&(!g.supply||root.servings>0)?[]:null;
+  if(root.holder!=='npc'){
+    if(root.support!==g.from||!can(root,'pick_up')||!dest||g.to!==g.from&&!can(dest,'support'))return null;
+    return [step('pick_up',root.id,g.from)];
+  }
+  if(g.supply&&!root.servings){
+    const tap=option(view,o=>can(o,'refill'),memory);
+    if(tap&&root.capacity>0)return [step('refill',root.id,tap.id)];
+    const home=view.find(o=>o.id===g.from);
+    return can(home,'support')?[step('put_down',root.id,g.from)]:null;
+  }
+  if(g.plant&&!memory.watered&&root.servings>0&&supports(root,'pour')&&
+      view.some(o=>o.id===g.plant&&o.dry&&o.type==='planter'))
+    return [step('pour',root.id,g.plant)];
+  return can(dest,'support')?[step('put_down',root.id,dest.id)]:null;
+}
 export function compose(view,g,memory){
   const find=id=>view.find(v=>v.id===id);
   const root=find(g.item);
@@ -40,11 +59,16 @@ export function compose(view,g,memory){
     if(root?.latched&&!tool.failed&&!memory.tried?.has(tool.id)&&can(tool,'release')&&
        root.requires===tool.toolFor&&root.support)return [step('release',tool.id,root.id)];
     const desk=freeStand(view,memory.home,g.from);
+    if(g.borrowed&&desk?.id!==memory.home)return null;
     return desk?[step('put_down',tool.id,desk.id)]:null;
   }
   if(!root)return null;
+  if(g.kind==='transport'||g.kind==='irrigate')return transfer(view,g,root,memory);
   if(root.latched){
-    const next=opener(view,root,memory);
+    const shared=view.find(v=>v.relay);
+    const candidates=g.borrowed?view.filter(v=>!v.toolFor||v.id===g.borrowed):
+      shared?view.filter(v=>v.support!==shared.id):view;
+    const next=opener(candidates,root,memory);
     return next?[step('pick_up',next.id,next.support)]:null;
   }
   const drink=g.kind==='drink',store=g.kind==='store';
@@ -98,10 +122,15 @@ export function compose(view,g,memory){
   return path;
 }
 
-const names={release:'用磁吸棒松开搭扣',pick_up:'拿起',put_down:'放下',open:'打开盒盖',close:'合上盒盖',
+const names={pour:'给盆栽浇水',release:'用磁吸棒松开搭扣',pick_up:'拿起',put_down:'放下',open:'打开盒盖',close:'合上盒盖',
   refill:'对准出水口接水',sip:'喝水',look:'寻找水源'};
 
-export async function pursue(a,g,{pair,signal,log,refresh}){
+export async function pursue(a,g,io){
+  const previous=a.handlingObjects;
+  a.handlingObjects=true;
+  try{return await runPlan(a,g,io)}finally{a.handlingObjects=previous}
+}
+async function runPlan(a,g,{pair,signal,log,refresh}){
   const l=a.life,memory={drank:false,looked:false,tried:new Set()};
   l.steps=[];
   for(let i=0;i<16&&!signal.aborted;i++){
@@ -119,7 +148,7 @@ export async function pursue(a,g,{pair,signal,log,refresh}){
     }
     const job=path[0],item=a.objects.find(o=>o.id===job.item);
     if(!item||!a.objects.some(o=>o.id===job.table))return false;
-    if(job.verb==='pick_up'&&g.kind!=='drink'){
+    if(job.verb==='pick_up'&&['inspect','store'].includes(g.kind)){
       if(item.toolFor){memory.tool=job.item;memory.home=job.table}
       else memory.payload=job.item;
     }
@@ -132,7 +161,7 @@ export async function pursue(a,g,{pair,signal,log,refresh}){
     l.goal=swap?'换用'+(job.verb==='refill'?detail:item.name):detail;
     log(null,a.name+' · '+l.goal);
     const r=await pair.handle(a,job,signal);
-    l.steps.push({verb:job.verb,item:job.item,target:job.table,blocked:r.blocked,ok:r.ok,contact:r.contact,filled:r.filled,offset:r.offset,gap:r.gap});
+    l.steps.push({verb:job.verb,item:job.item,target:job.table,blocked:r.blocked,ok:r.ok,contact:r.contact,filled:r.filled,watered:r.watered,tilt:r.tilt,offset:r.offset,gap:r.gap});
     if(signal.aborted)return false;
     if(!r.ok){
       // Only confirmed negative feedback justifies trying another object.
@@ -141,6 +170,8 @@ export async function pursue(a,g,{pair,signal,log,refresh}){
       memory.tried.add(job.verb==='release'?job.item:job.table);
       continue;
     }
+    if(job.verb==='pour'&&r.watered)memory.watered=true;
+    if(job.verb==='put_down')memory.placed=true;
     if(job.verb==='put_down'&&g.kind==='drink'&&!memory.drank){
       log(null,a.name+' · 没找到能用的水源，先放回空杯。');return false;
     }

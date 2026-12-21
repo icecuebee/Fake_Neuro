@@ -67,9 +67,10 @@
       <p id="life-hint" hidden>拖动饥饿值，越高越饿。开启后可主动做饭，API 模式会产生费用。</p>
     </section>
     <section id="workshop" hidden>
-      <h2>物品工坊 <select id="kit" aria-label="切换物品和座位，重置本轮互动"><option value="tools">工具 · 应变</option><option value="tasks">续水 · 开盒</option><option value="large">大杯 · 宽盒</option><option value="small">小杯 · 窄盒</option></select></h2>
+      <h2>物品工坊 <select id="kit" aria-label="切换物品和座位，重置本轮互动"><option value="garden">协作 · 借杯浇花</option><option value="loan">协作 · 借棒开盒</option><option value="tools">工具 · 应变</option><option value="tasks">续水 · 开盒</option><option value="large">大杯 · 宽盒</option><option value="small">小杯 · 窄盒</option></select></h2>
       <div class="row"><select id="observer" aria-label="查看角色视野"></select><button id="inspect">能用什么？</button></div>
       <div id="shelf"></div>
+      <div id="team" hidden><b>协作进度</b><p id="team-note" aria-live="polite"></p></div>
       <div id="task-tools" hidden>
         <label id="trial-options" hidden>故障演示
           <select id="trial" aria-label="故障演示，切换后重置场景">

@@ -21,9 +21,10 @@ import {createConversation} from './conversation.js';
 import {reactToPlayer} from './reactions.js';
 import {connectPlayer} from '../link/panel.js';
 import {mediaControls} from './media.js';
-import {objectGoal,sameGoal,useObject} from './objectLife.js';
-import {needs,digest,feed,saveNeeds,shareMeal,willingGuest,priority,chooseCook} from './life.js';
-import {considerInvitation,invitationReply,tasting,context,perceived,remember} from './social.js';
+import {createDaily} from './daily.js';
+import {useObject} from './objectLife.js';
+import {needs,feed,shareMeal,willingGuest} from './life.js';
+import {considerInvitation,tasting,context,perceived,remember} from './social.js';
 import persona from '../../prompts/persona.json';
 import {loadVRM} from '../avatar/load.js';
 import {createResident} from '../interaction/resident.js';
@@ -71,13 +72,12 @@ export async function createSession(stage,world,log){
   const me=world.actors.get('player_1');
   const motion=createPlayerMotion({vrm:models.get(me.id),scene,npc:{getHeadWorld:p=>actors[0].rig.getHeadWorld(p)},tintAmount:0});
   const {body,playerAvatar,playerGesture}=motion;
-  let lifeEnabled=false;
   const kitchen=world.decor==='sunset'?createKitchen({scene,body,log,available:()=>!busy&&!media.playing,
     onBite:feed,
     onFinish(chef,done){
       chef.life.goal=done?'饭后休息':'稍后再安排';
       chef.life.cooldown=done?45:90;
-      nextLife=now()+15;
+      daily.delay(now()+15);
     },
     diningSeat(a){
       const peer=actors.find(b=>b!==a);
@@ -260,107 +260,10 @@ export async function createSession(stage,world,log){
   }
   // Runs only from an idle, visible room. Claim the same turn as manual commands
   // before awaiting a model so two residents cannot reserve the same stove.
-  let planning=null,nextLife=0;
-  function lifeLabel(a){
-    const l=a.life;
-    if(!lifeEnabled)return '已暂停';
-    if(l.restSeat&&a.move?.seated)return '坐着恢复精力';
-    if(l.objectDelay>0&&l.lastUse&&l.goal)return l.goal;
-    const meal=priority(a,pair.carrying(a)),goal=objectGoal(a);
-    if(goal&&(!kitchen||goal.score>meal.score))return {inspect:'想看看盒子',store:'想收好物品',drink:'想喝水',tidy:'想整理桌面',rest:'想坐下'}[goal.kind];
-    if(kitchen&&meal.score>0)return meal.goal;
-    if(a.mind.boundary||a.mind.rest>0)return '先安静一会儿';
-    if(pair.carrying(a))return '手里拿着物品';
-    if(a.move?.seated)return '坐着休息';
-    if(a.mind.energy<.32)return '就地休息';
-    if(l.thirst>=65)return '还没找到水';
-    return kitchen?meal.goal:'自由活动';
-  }
-  function setLife(on){
-    lifeEnabled=(!!kitchen||world.decor==='workshop')&&on;
-    nextLife=now()+4;
-    for(const a of roster){
-      a.living=lifeEnabled;
-      if(!lifeEnabled)a.life.restSeat=null;
-    }
-    if(!lifeEnabled&&(planning||kitchen?.autonomous))interrupt();
-  }
-  function adjustNeed(id,key,value){
-    const a=actors.find(b=>b.id===id);
-    if(!a||!Number.isFinite(value)||kitchen?.actor||planning)return;
-    const n=Math.max(0,Math.min(100,value));
-    if(key==='fatigue')a.mind.energy=1-n/100;
-    else if(key==='thirst')a.life.thirst=n;
-    else if(key==='hunger'){a.life.hunger=n;a.life.cooldown=0}
-    else return;
-    a.life.objectDelay=0;a.life.goal='';
-    saveNeeds(a);nextLife=now()+3;
-  }
-  function updateLife(dt,t){
-    if(!lifeEnabled||document.hidden||document.querySelector('dialog[open]'))return;
-    for(const a of actors)digest(a,dt);
-    if(t<nextLife||busy||kitchen?.actor||pair.active||!available()||document.getElementById('line').value.trim())return;
-    nextLife=t+1;
-    const rested=actors.find(a=>a.life.restSeat&&a.move.seated&&a.mind.energy>=.82&&!a.mind.boundary);
-    if(rested){
-      rested.life.restSeat=null;
-      void rested.move.run('stand');
-      return;
-    }
-    const cook=kitchen&&chooseCook(actors,p=>pair.carrying(p));
-    let best=cook?priority(cook,false).score:0,chosen=cook,goal=null;
-    for(const resident of actors){
-      const candidate=objectGoal(resident);
-      if(candidate&&candidate.score>best){best=candidate.score;chosen=resident;goal=candidate}
-    }
-    if(chosen)void planLife(chosen,goal);
-  }
-  async function planLife(a,goal){
-    planning=a;busy=true;turns.open();a.task=true;
-    const signal=turns.signal;
-    let acted=false,decision='act';
-    a.life.steps=[];
-    a.life.goal=a.status=goal?'考虑'+({inspect:'开盒检查',store:'收好物品',drink:'喝水',rest:'休息',tidy:'整理'})[goal.kind]:'考虑做饭';
-    try{
-      const plan=fallbackPlan(1);
-      plan.utterance.text=goal?'我想'+goal.reason+'。':'有点饿了，我去炒个菜。';
-      if(media.mode==='llm'){
-        const result=await media.think(a,'',{signal,stream:false,sceneContext:context(a),requestBudgetMs:15000,
-          peerTurn:goal?'这是你自己的生活决定，玩家没有发言。可考虑的打算是「'+goal.reason+'」。根据自己的感受、性格与所见，决定现在做或暂缓。必须给 utterance.execution 对象，decision 选 act 或 decline，order 为 before。':'这是你自己的生活决定，玩家没有发言。根据饥饿、精力和心情决定是否现在为自己做饭。必须填 utterance.execution 对象，decision 选 act 或 decline，order 为 before。',
-          bodyContext:goal?'用一句自然的第一人称短句表达打算或拒绝。不要猜测未观察到的内容。只能决定这件事，不能假装已完成、改做别的事或替别人决定。骨骼由场景执行，utterance.body 给 []。':'厨房空闲，可以炒一盘菜。愿意现在去做饭就用 act，否则 decline。只说简短打算，别宣称已经做好或替同伴决定。系统负责做菜和上菜，utterance.body 给 []。'});
-        if(signal.aborted)return;
-        const reply=invitationReply(result);
-        decision=reply.decision;plan.utterance.text=reply.text;
-      }
-      if(signal.aborted||!lifeEnabled)return;
-      while(a.phone&&a.phone.mode!=='pocket'&&!signal.aborted)await pause(35);
-      if(signal.aborted)return;
-      if(decision!=='act'){await perform({a,plan},signal);return}
-      if(goal){
-        sync();perceive(now());
-        if(!sameGoal(goal,objectGoal(a)))return;
-      }
-      a.life.goal=goal?goal.reason:'去厨房做饭';
-      acted=await respondWithMotion({a,plan,move:goal?null:'cook',autonomous:true,goal,
-        interaction:{source:'local',validation:{ok:true},execution:{decision,order:'before'}}},signal);
-      if(goal){
-        if(acted&&goal.kind==='tidy')a.mind.energy=Math.max(0,a.mind.energy-.07);
-      }else if(kitchen.actor===a){
-        a.mind.energy=Math.max(0,a.mind.energy-.08);
-        a.life.goal='做饭中';
-      }
-    }catch(err){if(!signal.aborted){console.error(err);log(null,a.name+' 暂时没能完成计划。')}}
-    finally{
-      if(goal){
-        a.life.lastUse={kind:goal.kind,decision,item:goal.item,to:goal.to,acted:!!acted,cancelled:signal.aborted};
-        a.life.objectDelay=acted?(goal.kind==='inspect'?9:18):75;
-        a.life.goal=acted?({inspect:'已取出展示',store:'已收好合盖',drink:'喝过水了',tidy:'整理好了',rest:'坐下休息'})[goal.kind]:
-          signal.aborted?'已中断':decision==='act'?'暂未完成':'暂缓行动';
-        a.status='';
-      }else if(kitchen.actor!==a){a.life.goal='稍后再安排';a.life.cooldown=75;a.status=''}
-      a.task=false;planning=null;busy=false;nextLife=now()+(goal?4:12);
-    }
-  }
+  const daily=createDaily({actors,roster,kitchen,workshop:world.decor==='workshop',pair,media,
+    perform,respondWithMotion,now,pause,log,interrupt,refresh(){sync();perceive(now())},
+    available:()=>available(),begin(){busy=true;turns.open();return turns.signal},end(){busy=false}});
+  const {lifeLabel,updateLife,setLife,adjustNeed}=daily;
   function update(dt){
     const t=now(),prev=body.pos.clone();
     updateLife(dt,t);
@@ -376,7 +279,7 @@ export async function createSession(stage,world,log){
       if(!busy){
         const energy=a.mind.energy;
         recover(a.mind,dt);
-        if(lifeEnabled){
+        if(daily.enabled){
           const resting=energy<.32&&!a.objects.some(o=>o.possible.includes('sit'));
           const gain=a.move?.seated ? .032 : resting ? .005 : -.0017;
           a.mind.energy=Math.min(1,Math.max(0,energy+gain*dt));
@@ -569,9 +472,9 @@ export async function createSession(stage,world,log){
     const input=raw?.trim()??'';
     // A new player turn supersedes a spontaneous plan. Wait for the exact
     // turn to unwind before opening the next one, including its grip cleanup.
-    if(planning&&input){
+    if(daily.planning&&input){
       interrupt();
-      while(planning)await pause(24);
+      while(daily.planning)await pause(24);
     }
     if(meeting){
       stop();
@@ -787,7 +690,7 @@ export async function createSession(stage,world,log){
     finally{meeting=false;busy=false;}
   }
   function stop(){
-    if(meeting||planning&&document.hidden)interrupt();
+    if(meeting||daily.planning&&document.hidden)interrupt();
   }
   function interrupt(){
     nav?.cancel();
@@ -872,11 +775,11 @@ export async function createSession(stage,world,log){
     log(null,'已设置空杯，调高角色的口渴值可以观察她寻找水源。');
   }
   function snapshot(){
-    return {busy,lifeEnabled,planning:planning?.id,cooking:kitchen?.snapshot(),navigation:nav?.snapshot(),pair:pair.snapshot(),live:live(),mode:media.mode,voice:media.playing,social:!!meeting,models:actors.length+1,holder:world.get('cup').holder,screen:world.items.get('screen')?.enabled??false,
+    return {busy,lifeEnabled:daily.enabled,planning:daily.planning?.id,cooperation:daily.cooperation,cooking:kitchen?.snapshot(),navigation:nav?.snapshot(),pair:pair.snapshot(),live:live(),mode:media.mode,voice:media.playing,social:!!meeting,models:actors.length+1,holder:world.get('cup').holder,screen:world.items.get('screen')?.enabled??false,
       light:world.get('light').enabled,actors:actors.map(a=>({
         life:{hunger:Math.round(a.life.hunger),bites:a.life.bites,thirst:Math.round(a.life.thirst),
           steps:a.life.steps,sips:a.life.sips,lipGap:a.life.lipGap,lastUse:a.life.lastUse,goal:
-          kitchen?.guest===a?'正在用餐':kitchen?.autonomous&&kitchen.actor===a||planning===a?a.life.goal:
+          kitchen?.guest===a?'正在用餐':kitchen?.autonomous&&kitchen.actor===a||daily.planning===a||a.task&&a.handlingObjects&&a.life.goal?a.life.goal:
           lifeLabel(a)},
         id:a.id,name:a.name,style:a.style,pose:a.relax.pose,mealReaction:a.mealReaction,blending:a.relax.handoff.active,seat:a.seat,phone:a.phone?.mode,searching:!!a.search,contact:a.contact.phase,selfMotion:a.directorIK.active,mood:feeling(a.mind),energy:Math.round(a.mind.energy*100),
         reason:a.mind.reason,position:a.vrm.scene.position.toArray(),yaw:a.rig.stance.state.yaw,

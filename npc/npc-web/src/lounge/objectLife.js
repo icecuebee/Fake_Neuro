@@ -14,15 +14,30 @@ export function objectGoal(a){
   }
   if(m.rest>0||['guarded','hesitant'].includes(m.state))return null;
   const choices=[];
+  const shared=objects.find(t=>t.relay);
+  const relay=shared&&can(shared,'support')?shared:null;
   for(const o of objects){
+    if(o.dry&&o.type==='planter'&&m.energy>.4&&m.trust>=.4&&m.state!=='shy'){
+      const cup=objects.find(v=>v.servings>0&&v.skills.includes('pour')&&can(v,'pick_up')&&
+        objects.some(t=>t.id===v.support&&t.type==='table'&&!t.relay));
+      if(cup)choices.push({kind:'irrigate',item:cup.id,plant:o.id,from:cup.support,to:cup.support,score:11,reason:'用杯里的水给'+o.name+'浇水，再放回杯子'});
+      else if(relay)choices.push({kind:'help',need:'water',item:o.id,relay:relay.id,score:11,reason:'想浇花，没看见能直接用的水，请同伴帮忙'});
+      continue;
+    }
     if(o.container&&o.support&&m.energy>.48&&m.trust>=.4&&m.state!=='shy'){
-      const tool=o.latched&&opener(objects,o);
-      if(o.latched&&!tool)continue;
+      // A stopped loan on the shared table isn't an invitation to take the tool.
+      const tool=o.latched&&opener(shared?objects.filter(v=>v.support!==shared.id):objects,o);
+      if(o.latched&&!tool&&!relay)continue;
       const dest=objects.find(t=>t.type==='table'&&t.receives&&t.id!==o.support);
       if(!dest)continue;
       const outside=objects.find(v=>v.support===dest.id&&v.type===dest.receives);
       const store=!!outside;
       if(!store&&(!can(dest,'support')||l.inspected===o.id))continue;
+      if(o.latched&&!tool){
+        if(o.requires==='magnetic'&&!store)choices.push({kind:'help',need:o.requires,item:o.id,from:o.support,to:dest.id,
+          relay:relay.id,score:9,reason:'想开盒子，没看见合适的磁吸棒，请同伴帮忙'});
+        continue;
+      }
       choices.push({kind:store?'store':'inspect',score:store?10:7,item:o.id,from:o.support,to:dest.id,
         reason:tool?'用磁吸棒打开'+o.name+'查看，挑合适的东西展示，工具失效就换一根':store?'把'+outside.name+'收进'+o.name+'，再合上盖子':
           '看看'+o.name+'里面，若有合适的东西就取出放到'+dest.name+'上'});
@@ -30,7 +45,7 @@ export function objectGoal(a){
     }
     if(!can(o,'pick_up')||!o.support)continue;
     const source=objects.find(t=>t.type==='table'&&t.id===o.support);
-    if(!source)continue;
+    if(!source||source.relay)continue;
     const common={item:o.id,from:source.id,hands:o.hands};
     if(o.use==='drink'&&(o.servings>0||o.refillable)&&l.thirst>=65){
       const chain=o.refillable&&o.servings<=1;
@@ -48,7 +63,7 @@ export function objectGoal(a){
   return choices.sort((x,y)=>y.score-x.score)[0]??null;
 }
 export function sameGoal(x,y){
-  return !!x&&!!y&&['kind','item','from','to','chain'].every(k=>x[k]===y[k]);
+  return !!x&&!!y&&['kind','item','from','to','chain','need','plant','relay','supply'].every(k=>x[k]===y[k]);
 }
 
 export async function useObject(a,goal,{pair,refresh,moveFor,signal,log}){
@@ -59,11 +74,8 @@ export async function useObject(a,goal,{pair,refresh,moveFor,signal,log}){
     return false;
   }
   const {item,from,to,kind}=goal;
-  if(goal.chain||kind==='inspect'||kind==='store'){
-    a.handlingObjects=true;
-    try{return await pursue(a,goal,{pair,refresh,signal,log})}
-    finally{a.handlingObjects=false}
-  }
+  if(goal.chain||['inspect','store','irrigate'].includes(kind))
+    return pursue(a,goal,{pair,refresh,signal,log});
   if(kind==='rest'){
     l.goal='走去休息';
     const result=await moveFor(a,'sit','',signal,item);

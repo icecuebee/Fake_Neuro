@@ -47,11 +47,12 @@ export function appetite(a){
 function wantsRest(m){
   return m.boundary||m.rest>0||m.energy<.32||['guarded','tired','hesitant'].includes(m.state);
 }
-export function shareMeal(a){
+export {canCooperate as shareMeal};
+export function canCooperate(a){
   return !wantsRest(a.mind)&&a.mind.trust>=.4&&a.mind.state!=='shy';
 }
 export function willingGuest(a){
-  return a.life.hunger>=25&&shareMeal(a);
+  return a.life.hunger>=25&&canCooperate(a);
 }
 export function priority(a,carrying){
   const {life:l,mind:m}=a;

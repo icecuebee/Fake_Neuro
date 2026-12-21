@@ -116,6 +116,8 @@ h2{font-size:16px;margin-bottom:12px;letter-spacing:.06em}
 #shelf button{background:#e2efe6;color:#205747}
 #shelf button:enabled:hover{background:#c6e5d4}
 #shelf span{cursor:help}
+#team{margin-top:8px;padding:9px 12px;background:#eef5fb;color:#285268;font-size:13px;line-height:1.5;border-radius:10px}
+#team-note{margin:3px 0 0}
 #task-tools{margin-top:8px}
 #trial-options[hidden]{display:none}
 body:has(#trial-options:not([hidden])) .hint{max-width:95%;overflow:hidden;text-overflow:ellipsis}

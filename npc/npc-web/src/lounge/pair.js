@@ -38,6 +38,7 @@ export function createPair({actors,world,nodes,body,log}){
     if(!j)return;
     task=null;
     if(j.kind==='refill')j.surface.flowing=false;
+    if(j.kind==='pour'){delete j.object.pouring;delete j.surface.jet}
     j.signal.removeEventListener('abort',j.cancel);
     for(const a of actors){
       if(!carrying(a))a.rig.reach.complete();
@@ -94,6 +95,7 @@ export function createPair({actors,world,nodes,body,log}){
       kind==='release'?holding&&object.skills.includes(kind)&&!object.failed&&target.latched&&
         target.lid===0&&target.requires===object.toolFor:
       kind==='refill'?holding&&object.use==='drink'&&object.servings===0&&target.skills.includes(kind)&&target.stock>0&&!target.failed:
+      kind==='pour'?holding&&object.skills.includes(kind)&&object.servings>0&&target.skills.includes('water')&&target.dry:
       kind==='sip'?holding&&object.skills.includes(kind)&&object.servings>0&&job.sip:
       kind==='look'?true:
       object.skills.includes(kind)&&target.skills.includes('support')&&(!target.container||target.lid===1)&&
@@ -102,7 +104,7 @@ export function createPair({actors,world,nodes,body,log}){
        !a.rig.stance.supported||a.move?.phase||a.move?.seated||a.move?.crouched){
       log(null,'无法接触这个物品或桌面，先停下。');return Promise.resolve({ok:false});
     }
-    const action={release:'贴合感应片',pick_up:'拿起',put_down:'放下',open:'打开盒盖',close:'合上盒盖',refill:'接水'};
+    const action={pour:'对准盆土浇水',release:'贴合感应片',pick_up:'拿起',put_down:'放下',open:'打开盒盖',close:'合上盒盖',refill:'接水'};
     const steps=(kind==='sip'?[]:kind==='look'?['寻找水源']:['走向桌边',action[kind],'起身','离开桌边'])
       .map(phase=>({phase,timeout:10}));
     if(kind==='sip'||pick&&job.sip&&object.use==='drink'&&object.servings>0)
@@ -170,7 +172,7 @@ export function createPair({actors,world,nodes,body,log}){
         record.recoverable=true;
         return finish(false,a.name+' · '+record.blocked);
       }
-      const result={release:'用磁吸棒松开了搭扣。',open:'打开了盒盖。',close:'合上了盒盖。',refill:'接好了水。',look:'环顾了周围。'}[kind];
+      const result={pour:'浇好了盆栽。',release:'用磁吸棒松开了搭扣。',open:'打开了盒盖。',close:'合上了盒盖。',refill:'接好了水。',look:'环顾了周围。'}[kind];
       if(!j.steps.length&&result)return finish(true,a.name+result);
       if(!j.steps.length)finish(true,object?a.name+(kind==='pick_up'?'拿起了':'放好了')+object.name+'。':kind==='near'?'两人走近了。':giving?b.name+'接稳了杯子。':
         kind==='shake'?'两人握了握手。':'两人击了掌。');
@@ -206,6 +208,32 @@ export function createPair({actors,world,nodes,body,log}){
           record.blocked=object.name+'没有吸力';
         }else j.target.latched=false;
         next();
+      }
+    }else if(phase==='对准盆土浇水'){
+      // Read the lower edge of the tilted cup in world space on the next frame.
+      const {prop}=object,hands=grips(prop,'npc');
+      const turn=j.watered?1-MathUtils.smoothstep(j.time-j.watered,0,.68):MathUtils.smoothstep(j.time,.25,1.1);
+      object.pouring=true;
+      hands[0].along.applyAxisAngle(hands[0].normal,1.15*turn);
+      const center=new Vector3(surface.x,surface.height+.21,surface.z-.106);
+      a.rig.stance.bend(Math.max(.04,a.rig.arms.right.shoulder.y-center.y-.17),dt,true);
+      const m=drive(a,hands,center,1),cup=nodes.get(object.id);
+      const rim=cup.localToWorld(new Vector3(0,prop.height/2,prop.width/2));
+      const tilt=up.clone().applyQuaternion(cup.quaternion).z;
+      if(j.watered){
+        if(turn===0){delete object.pouring;next()}
+        return;
+      }
+      if(!surface.dry||object.servings<=0)return finish(false,'不需要继续浇水。');
+      record.tilt=tilt;
+      record.gap=m?.gap;
+      record.offset=Math.hypot(rim.x-surface.x,rim.z-surface.z);
+      const aligned=stableGrip(a.rig,m,.022,hands)&&tilt>.68&&record.offset<.13&&
+        rim.y>surface.height+.065&&rim.y<surface.height+.32;
+      surface.jet=aligned?rim:null;
+      if(hold(aligned,.76)){
+        object.servings--;surface.dry=false;surface.jet=null;
+        j.watered=j.time;record.watered=record.contact=true;
       }
     }else if(phase==='接水'){
       const nozzle=nodes.get(surface.id).getObjectByName('spout').getWorldPosition(new Vector3());

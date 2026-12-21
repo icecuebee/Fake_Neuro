@@ -11,7 +11,7 @@ export function senseTargets(props,nodes,world,a,me,peer){
     if(parent?.container&&(!parent.enabled||parent.lid!==1))return null;
     if(type==='chair')return {id,type,holder:'free',occupied:!!world.owner(id),
       point:node.localToWorld(new Vector3(0,.805,.21))};
-    if(type==='table')return {id,type,holder:'free',point:new Vector3(o.x,o.height,o.z)};
+    if(type==='table'||type==='planter')return {id,type,holder:'free',point:new Vector3(o.x,o.height,o.z)};
     const holder=o.holder===a.id?'npc':o.holder===me.id?'player':world.actors.has(o.holder)?'peer':'stand';
     if(holder==='peer'&&(!peer?.seen||!peer.visibleBones?.includes('rightHand')))return null;
     return {id,type,holder,inspect:true,point:node.position.clone()};
@@ -36,10 +36,11 @@ export function perceivedItems(visible,world){
       if(support&&!held&&!o.latched)possible.push(o.lid===1?'close':'open');
       if(support&&o.lid===1&&!used.has(v.id))possible.push('support');
     }
+    if(o.type==='planter'&&!o.dry)possible.splice(0);
     if(o.type==='dispenser'&&(!o.stock||o.failed))possible.splice(0);
     if(o.toolFor&&!o.failed&&v.holder==='npc'&&o.skills.includes('release'))possible.push('release');
     return {...v,name:o.name,purpose:o.purpose,possible,support,hands:o.prop?.hands,
-      use:o.use,toolFor:o.toolFor,requires:o.requires,latched:o.latched,failed:o.failed,priority:o.priority,receives:o.receives,servings:o.servings,capacity:o.capacity,refillable:o.refillable,
+      use:o.use,relay:o.relay,dry:o.dry,toolFor:o.toolFor,requires:o.requires,latched:o.latched,failed:o.failed,priority:o.priority,receives:o.receives,servings:o.servings,capacity:o.capacity,refillable:o.refillable,
       container:!!o.container,accepts:o.lid===1?o.container:undefined,opened:o.container?o.lid===1:undefined,skills:o.skills};
   });
 }
@@ -49,7 +50,7 @@ export function descriptions(objects){
     const where=v.holder==='npc'?'自己手里':support?support.name+'上':'';
     const grip=v.container?'':v.hands===2?'双手侧托':v.hands===1?'单手握取':'';
     const actions=v.occupied?'已占用':v.possible.map(k=>labels[k]).join('、')||'暂无可用操作';
-    return v.name+'（'+[v.purpose,where,grip,v.failed?'故障指示灯亮':v.latched?'搭扣未松开':v.requires?'搭扣已松开':'',v.container?(v.opened?'已打开':'尚未打开，内容未知'):'',v.use==='drink'?(v.servings?'有水，余'+v.servings+'口':'已空'):'',actions].filter(Boolean).join('，')+'）';
+    return v.name+'（'+[v.purpose,where,grip,v.type==='planter'?(v.dry?'土壤干燥':'土壤湿润'):'',v.failed?'故障指示灯亮':v.latched?'搭扣未松开':v.requires?'搭扣已松开':'',v.container?(v.opened?'已打开':'尚未打开，内容未知'):'',v.use==='drink'?(v.servings?'有水，余'+v.servings+'口':'已空'):'',actions].filter(Boolean).join('，')+'）';
   }).join('；');
 }
 export function requestObject(text){

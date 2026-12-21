@@ -1,5 +1,6 @@
 import {profiles,initialProfile} from './temperament.js';
 import {sunset} from './sunset.js';
+import {workshopScene} from './workshop.js';
 import workshop from './workshop.json';
 import base from './lounge.json';
 import {bindSocial} from './social.js';
@@ -19,29 +20,24 @@ async function start(){
   const lab=params.get('scene')==='workshop';
   const tools=lab&&params.get('kit')==='tools';
   const warm=!lab&&!alternate&&params.get('scene')!=='lounge';
-  let scene=lab?variant(base,workshop):alternate?variant(base,studio):warm?sunset(base):base;
+  const kit=params.get('kit')||'large',team=lab&&['garden','loan'].includes(kit);
+  const trial=$('#trial');
+  if(['none','all'].includes(params.get('trial')))trial.value=params.get('trial');
+  const scene=lab?workshopScene(base,workshop,kit,trial.value):alternate?variant(base,studio):warm?sunset(base):base;
   if(lab){
-    scene.objects.push(...workshop.extras);
-    $('#kit').value='large';
-    if(params.get('kit')==='tasks'||tools){
-      scene=variant(scene,{objects:workshop.tasks});
-      scene.objects.push(...workshop.contents);
-      $('#kit').value=tools?'tools':'tasks';
-      if(tools){
-        const trial=$('#trial');
-        $('#trial-options').hidden=false;
-        if(['none','all'].includes(params.get('trial')))trial.value=params.get('trial');
-        trial.onchange=()=>{params.set('trial',trial.value);location.search=params};
-        scene=variant(scene,{objects:workshop.tools});
-        scene.objects.push(...workshop.equipment);
-        scene.objects=scene.objects.map(o=>o.trial?{...o,fault:trial.value==='all'||trial.value===o.trial}:o);
-      }
+    $('#kit').value=kit;
+    if(tools){
+      $('#trial-options').hidden=false;
+      trial.onchange=()=>{params.set('trial',trial.value);location.search=params};
+    }
+    if(team||tools||kit==='tasks'){
       $('#task-tools').hidden=false;
       $('#empty-cup').onclick=()=>run.emptyCup();
     }
-    if(params.get('kit')==='small'){
-      scene=variant(scene,{objects:workshop.compact});
-      $('#kit').value='small';
+    if(team){
+      $('[data-focus="water"]').textContent='交接近景';
+      $('[data-focus="box"]').textContent=kit==='garden'?'浇花近景':'开盒近景';
+      $('#team').hidden=false;
     }
     $('#kit').onchange=e=>{params.set('kit',e.target.value);location.search=params;};
     $('#workshop').hidden=false;
@@ -118,7 +114,7 @@ async function start(){
   for(const picker of all('.trait'))picker.disabled=false;
   const pauseSocial=bindSocial(run,log);
   if(warm||lab){
-    $('#life-hint').textContent=(tools?'开启自主生活，看她们接水、用磁吸棒开盒。红灯表示尝试失败，切换故障会重置场景。':lab?$('#kit').value==='tasks'?'开启自主生活，观察最后一口水和盒内探索。青绿色桌垫是展示区。':'调高口渴或疲劳试试。青绿色桌垫是收纳区。':'还会根据饥饿、口渴和疲劳决定做饭、喝水或休息。')+'API 模式开启自主生活会产生费用。';
+    $('#life-hint').textContent=(team?'开启自主生活。她们可以商量分工，也可以拒绝。蓝色桌垫是交接位置。':tools?'开启自主生活，看她们接水、用磁吸棒开盒。红灯表示尝试失败，切换故障会重置场景。':lab?$('#kit').value==='tasks'?'开启自主生活，观察最后一口水和盒内探索。青绿色桌垫是展示区。':'调高口渴或疲劳试试。青绿色桌垫是收纳区。':'还会根据饥饿、口渴和疲劳决定做饭、喝水或休息。')+'API 模式开启自主生活会产生费用。';
     $('#life').hidden=$('#life-hint').hidden=false;
     $('#life').onclick=()=>{run.setLife(!run.snapshot().lifeEnabled);show(run.snapshot())};
   }
@@ -131,6 +127,14 @@ async function start(){
       const current=state.actors.find(b=>b.id===state.planning);
       const note=current?current.name+' · '+(current.status||current.life.goal):
         state.lifeEnabled?state.actors.map(b=>b.name+' · '+b.life.goal).join('　'):'点击上方「自主生活关」开始';
+      if(team){
+        const info=state.cooperation;
+        const message=!state.lifeEnabled?'点「自主生活关」开始':
+          current&&info?.status!=='pending'?note:info?.phase||note;
+        if($('.hint').textContent!==message)$('.hint').textContent=message;
+        const detail=info?.detail||'双方各自观察，等有需要时开口求助。';
+        if($('#team-note').textContent!==detail)$('#team-note').textContent=detail;
+      }
       if(tools){
         const blocked=current?.life.steps?.at(-1)?.blocked;
         const message=current?[current.name,blocked,current.life.goal].filter(Boolean).join(' · '):
@@ -156,6 +160,7 @@ async function start(){
     for(const o of a.objects){
       const row=document.createElement('div'),info=document.createElement('span');
       info.textContent=o.name+(o.holder==='npc'?' · 手中':o.occupied?' · 已占用':o.container?'':o.hands===2?' · 双手':o.hands?' · 单手':'');
+      if(o.type==='planter')info.textContent+=o.dry?' · 缺水':' · 湿润';
       if(o.use==='drink')info.textContent+=o.servings?' · 余'+o.servings+'口':' · 空杯';
       if(o.container)info.textContent+=o.latched?' · 磁吸扣紧':o.opened?' · 已打开':' · 未打开';
       if(o.failed)info.textContent+=' · 故障';
@@ -356,7 +361,8 @@ async function start(){
   }
   $('main').inert=false;
   $('#loading').hidden=true;
-  if(tools)log(null,'开启「自主生活」开始。先看接水近景，再看开盒近景。遇到故障时留意红灯和换用提示。');
+  if(team)log(null,'开启自主生活后观察求助、商量和交接。Esc 可以打断，刷新可重置物品。');
+  else if(tools)log(null,'开启「自主生活」开始。先看接水近景，再看开盒近景。遇到故障时留意红灯和换用提示。');
   else if(lab&&$('#kit').value==='tasks')log(null,'点「自主生活关」开始。右侧可以切换接水和开盒近景，Esc 可打断动作。');
   else if(lab)log(null,'点右上方「自主生活关」开启。青绿色桌垫是收纳区，切换屏风可以改变视野。');
   else if(alternate)log(null,'这里换了座位。展开屏风，移动杯子，再向两人提问。');

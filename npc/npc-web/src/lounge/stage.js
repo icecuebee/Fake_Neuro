@@ -131,6 +131,12 @@ export async function buildStage(canvas,world){
   const tasks=world.items.get('parcel')?.container;
   const view=(overhead=false,focus='all')=>{
     // Spectator only. Neither view changes a resident's gaze or occlusion.
+    if(world.items.has('relay')&&focus!=='all'){
+      const plant=focus==='box';
+      camera.position.set(...(plant?[-.17,2.22,1.01]:[1.68,2.48,3.08]));
+      controls.target.set(...(plant?[1.12,.94,.34]:[0,.91,1.1]));
+      controls.update();return;
+    }
     if(tasks&&focus!=='all'){
       const water=focus==='water';
       const hasTools=world.items.get('parcel')?.requires;
@@ -198,12 +204,34 @@ export async function buildStage(canvas,world){
     lamp:o=>{
       const {lamp,illuminate}=createLamp();bindings.set(o.id,illuminate);return lamp;
     },
+    planter:o=>{
+      const g=new T.Group(),h=o.height;
+      cylinder(g,wood,.18,.23,h-.23,0,(h-.23)/2,0);
+      cylinder(g,0xce8059,.22,.155,.225,0,h-.12,0);
+      cylinder(g,0xf6b57d,.235,.235,.043,0,h-.035,0);
+      cylinder(g,0xb78355,.209,.209,.012,0,h-.006,0).name='soil';
+      const flower=new T.Group();g.add(flower);flower.position.set(0,h,.105);
+      cylinder(flower,0x478054,.013,.016,.38,0,.185,0);
+      for(const sign of [-1,1]){
+        const leaf=new T.Mesh(new T.SphereGeometry(1,20,12),new T.MeshStandardMaterial({color:0x659958}));
+        leaf.scale.set(.12,.028,.052);leaf.position.set(sign*.09,sign*.04+.17,0);
+        leaf.rotation.z=sign*.52;flower.add(leaf);
+      }
+      for(let i=0;i<8;i++){
+        const angle=i*Math.PI/4;
+        const petal=new T.Mesh(new T.SphereGeometry(.055,18,12),new T.MeshStandardMaterial({color:0xffbc42}));
+        petal.position.set(Math.sin(angle)*.085,.396+Math.cos(angle)*.085,0);flower.add(petal);
+      }
+      cylinder(flower,0x843624,.066,.066,.058,0,.396,0).rotateX(Math.PI/2);
+      cylinder(g,0x75dcff,.008,.008,1,0,0,0).name='jet';
+      return g;
+    },
     table:o=>{
       const g=new T.Group(), [w,d]=o.size;
       box(g,0xb8784c,w,.083,d,0,o.height-.0415,0,.035);
       for(const x of [-1,1])for(const z of [-1,1])
         cylinder(g,wood,.036,.025,o.height-.06,x*(w/2-.105),(o.height-.06)/2,z*(d/2-.105));
-      box(g,o.receives?0x65aba3:0xfae7ba,.31,.008,.29,0,o.height+.004,0,.003);
+      box(g,o.relay?0x67b9ce:o.receives?0x65aba3:0xfae7ba,.31,.008,.29,0,o.height+.004,0,.003);
       return g;
     },
     partition:o=>{
@@ -254,6 +282,12 @@ export async function buildStage(canvas,world){
         node.visible=item.enabled;
         if(item.opaque)node.traverse(o=>{if(o.isMesh)(item.enabled?occluder.add:occluder.remove)(o);});
       }
+      if(item.type==='planter'){
+        node.getObjectByName('soil').material.color.setHex(item.dry?0xb78355:0x473022);
+        const jet=node.getObjectByName('jet'),p=item.jet;
+        jet.visible=!!p;
+        if(p){jet.scale.y=p.y-item.height;jet.position.set(p.x-item.x,item.height+jet.scale.y/2,p.z-item.z)}
+      }
       if(item.trial)node.getObjectByName('indicator').material.color.setHex(item.failed?0xf13b20:0xe7f4ff);
       if(item.requires)node.getObjectByName('pad').material.color.setHex(item.latched?0x493939:0x59d39a);
       if(item.type==='dispenser')node.getObjectByName('stream').visible=!!item.flowing;
@@ -275,7 +309,7 @@ export async function buildStage(canvas,world){
         if(!owner)continue;
         if(points.length===1){
           const palm=owner.readPalm(points[0].side);
-          if(palm)cupPose(node,palm,points[0]);
+          if(palm)cupPose(node,palm,points[0],item.pouring?2.6:undefined);
         }else{
           const left=owner.readPalm('left'),right=owner.readPalm('right');
           if(!left||!right)continue;

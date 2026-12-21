@@ -37,6 +37,13 @@ try{
     }
     const plan=fallbackPlan(Number(messages.at(-1).content.match(/turn_id 用 (\d+)/)?.[1]||1));
     plan.utterance.text=decision==='decline'?'这次不想动。':'我这就去。';
+    if(process.argv.includes('--coop')){
+      const prompt=JSON.stringify(messages);
+      const resource=process.argv.includes('--loan')?'磁吸棒':'一杯水';
+      if(prompt.includes('这是一次同伴协作'))plan.utterance.text=
+        prompt.includes('当前阶段为求助')?'能借我'+resource+'放共用桌吗？':
+        prompt.includes('当前阶段为提议分工')?'我把'+resource+'放在共用桌，用完我来收。':'好，我用完就放回共用桌。';
+    }
     plan.utterance.execution={decision,order:'before'};
     return route.fulfill({json:{choices:[{message:{content:JSON.stringify(plan)}}]}});
   });
@@ -55,7 +62,10 @@ try{
     await page.waitForFunction(()=>__lounge().mode==='llm');
     await page.click('#close-media');
   };
-  if(process.argv.includes('--tools')||process.argv.includes('--chain')){
+  if(process.argv.includes('--coop')){
+    const {checkCoop}=await import('./coop-e2e.mjs');
+    await checkCoop({page,ready,snapshot,calls,live});
+  }else if(process.argv.includes('--tools')||process.argv.includes('--chain')){
     const {checkChain}=await import('./chain-e2e.mjs');
     await checkChain({page,ready,snapshot,calls,live,tools:process.argv.includes('--tools')});
   }else{
